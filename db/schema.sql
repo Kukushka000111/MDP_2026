@@ -3,7 +3,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
-    CREATE TYPE user_role AS ENUM ('USER', 'ADMIN');
+    CREATE TYPE user_role AS ENUM ('USER', 'MODERATOR', 'ADMIN');
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'event_type') THEN
@@ -11,7 +11,7 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'moderation_status') THEN
-    CREATE TYPE moderation_status AS ENUM ('PENDING', 'NEEDS_EDIT', 'APPROVED', 'REJECTED');
+    CREATE TYPE moderation_status AS ENUM ('PENDING', 'NEEDS_EDIT', 'APPROVED', 'REJECTED', 'ARCHIVED');
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_gender') THEN
@@ -24,6 +24,9 @@ BEGIN
 END
 $$;
 
+ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'MODERATOR';
+ALTER TYPE moderation_status ADD VALUE IF NOT EXISTS 'ARCHIVED';
+
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   email TEXT UNIQUE NOT NULL,
@@ -33,13 +36,18 @@ CREATE TABLE IF NOT EXISTS users (
   last_name TEXT NOT NULL DEFAULT '',
   display_name TEXT NOT NULL,
   phone TEXT,
+  is_phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  phone_verification_code TEXT,
+  phone_verification_expires_at TIMESTAMPTZ,
   avatar_url TEXT,
   vk_url TEXT,
   telegram TEXT,
   bio TEXT,
   gender user_gender,
-  is_adult BOOLEAN NOT NULL DEFAULT FALSE,
-  rules_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+  is_adult BOOLEAN NOT NULL DEFAULT TRUE,
+  rules_accepted BOOLEAN NOT NULL DEFAULT TRUE,
+  is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+  blocked_reason TEXT NOT NULL DEFAULT '',
   role user_role NOT NULL DEFAULT 'USER',
   theme TEXT NOT NULL DEFAULT 'light',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -49,6 +57,16 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS categories (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT UNIQUE NOT NULL,
+  slug TEXT,
+  icon_url TEXT NOT NULL DEFAULT '',
+  is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS districts (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT UNIQUE NOT NULL,
+  slug TEXT UNIQUE NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -57,8 +75,9 @@ CREATE TABLE IF NOT EXISTS events (
   title TEXT NOT NULL,
   description TEXT,
   category_id UUID NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,
+  district_id UUID REFERENCES districts(id) ON DELETE SET NULL,
   address TEXT NOT NULL,
-  address_public BOOLEAN NOT NULL DEFAULT FALSE,
+  address_public BOOLEAN NOT NULL DEFAULT TRUE,
   image_url TEXT,
   latitude NUMERIC(9, 6),
   longitude NUMERIC(9, 6),
@@ -72,9 +91,10 @@ CREATE TABLE IF NOT EXISTS events (
   max_participants INTEGER,
   event_type event_type NOT NULL,
   moderation_status moderation_status NOT NULL DEFAULT 'PENDING',
+  rejection_reason TEXT NOT NULL DEFAULT '',
+  moderation_comment TEXT,
   created_by UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   moderated_by UUID REFERENCES users(id) ON DELETE SET NULL,
-  moderation_comment TEXT,
   moderated_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -90,13 +110,18 @@ ALTER TABLE users
   ADD COLUMN IF NOT EXISTS first_name TEXT,
   ADD COLUMN IF NOT EXISTS last_name TEXT,
   ADD COLUMN IF NOT EXISTS phone TEXT,
+  ADD COLUMN IF NOT EXISTS is_phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS phone_verification_code TEXT,
+  ADD COLUMN IF NOT EXISTS phone_verification_expires_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS avatar_url TEXT,
   ADD COLUMN IF NOT EXISTS vk_url TEXT,
   ADD COLUMN IF NOT EXISTS telegram TEXT,
   ADD COLUMN IF NOT EXISTS bio TEXT,
   ADD COLUMN IF NOT EXISTS gender user_gender,
-  ADD COLUMN IF NOT EXISTS is_adult BOOLEAN DEFAULT FALSE,
-  ADD COLUMN IF NOT EXISTS rules_accepted BOOLEAN DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS is_adult BOOLEAN DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS rules_accepted BOOLEAN DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS blocked_reason TEXT NOT NULL DEFAULT '',
   ADD COLUMN IF NOT EXISTS theme TEXT NOT NULL DEFAULT 'light';
 
 UPDATE users
@@ -105,17 +130,45 @@ WHERE login IS NULL;
 
 UPDATE users
 SET first_name = COALESCE(NULLIF(first_name, ''), split_part(display_name, ' ', 1)),
-    last_name = COALESCE(NULLIF(last_name, ''), COALESCE(NULLIF(split_part(display_name, ' ', 2), ''), '—'))
-WHERE first_name IS NULL OR first_name = '' OR last_name IS NULL OR last_name = '';
+    last_name = COALESCE(NULLIF(NULLIF(last_name, '—'), ''), split_part(display_name, ' ', 2))
+WHERE first_name IS NULL OR first_name = '' OR last_name IS NULL OR last_name = '' OR last_name = '—';
+
+UPDATE users
+SET is_phone_verified = TRUE
+WHERE is_phone_verified = FALSE
+  AND (COALESCE(TRIM(phone), '') <> '' OR role::text IN ('ADMIN', 'MODERATOR'));
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_login ON users (login);
 
+ALTER TABLE categories
+  ADD COLUMN IF NOT EXISTS slug TEXT,
+  ADD COLUMN IF NOT EXISTS icon_url TEXT NOT NULL DEFAULT '',
+  ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_slug
+  ON categories (slug)
+  WHERE slug IS NOT NULL AND slug <> '';
+
 ALTER TABLE events
-  ADD COLUMN IF NOT EXISTS address_public BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS district_id UUID REFERENCES districts(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS address_public BOOLEAN NOT NULL DEFAULT TRUE,
   ADD COLUMN IF NOT EXISTS organizer_phone TEXT,
   ADD COLUMN IF NOT EXISTS organizer_telegram TEXT,
   ADD COLUMN IF NOT EXISTS organizer_vk TEXT,
-  ADD COLUMN IF NOT EXISTS max_participants INTEGER;
+  ADD COLUMN IF NOT EXISTS max_participants INTEGER,
+  ADD COLUMN IF NOT EXISTS rejection_reason TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE events ALTER COLUMN address_public SET DEFAULT TRUE;
+
+CREATE TABLE IF NOT EXISTS moderation_records (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  event_id UUID NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  moderator_id UUID REFERENCES users(id) ON DELETE SET NULL,
+  decision moderation_status NOT NULL,
+  rejection_reason TEXT NOT NULL DEFAULT '',
+  moderator_comment TEXT NOT NULL DEFAULT '',
+  reviewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS favorites (
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -172,11 +225,14 @@ CREATE TABLE IF NOT EXISTS event_reports (
   UNIQUE (user_id, event_id)
 );
 
-ALTER TABLE events DROP COLUMN IF EXISTS district_id;
-DROP TABLE IF EXISTS districts CASCADE;
-
 CREATE INDEX IF NOT EXISTS idx_events_public_filters
-  ON events (moderation_status, starts_at, category_id);
+  ON events (moderation_status, ends_at, starts_at, category_id, district_id);
+
+CREATE INDEX IF NOT EXISTS idx_events_creator_rate
+  ON events (created_by, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_moderation_records_event
+  ON moderation_records (event_id, reviewed_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_notifications_user
   ON notifications (user_id, created_at DESC);
@@ -185,7 +241,7 @@ CREATE INDEX IF NOT EXISTS idx_notifications_unread
   ON notifications (user_id) WHERE read_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_events_title_search
-  ON events USING GIN (to_tsvector('simple', title));
+  ON events USING GIN (to_tsvector('simple', coalesce(title, '') || ' ' || coalesce(description, '')));
 
 CREATE INDEX IF NOT EXISTS idx_reviews_event
   ON reviews (event_id);
@@ -193,28 +249,50 @@ CREATE INDEX IF NOT EXISTS idx_reviews_event
 CREATE INDEX IF NOT EXISTS idx_event_registrations_event
   ON event_registrations (event_id);
 
--- Category catalog refresh (safe on existing databases)
-UPDATE categories SET name = 'Кино & Театр' WHERE name = 'Кино';
-UPDATE categories SET name = 'Концерты & Вечеринки' WHERE name = 'Концерты';
-UPDATE categories SET name = 'Спорт & Активный отдых' WHERE name = 'Спорт';
-UPDATE categories SET name = 'Лекции & Воркшопы' WHERE name = 'Лекции';
+UPDATE categories SET name = 'Театр и кино', slug = 'theater-cinema'
+WHERE name IN ('Кино & Театр', 'Кино')
+  AND NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Театр и кино');
 
-UPDATE events e
-SET category_id = lec.id
-FROM categories lec, categories mc
-WHERE lec.name = 'Лекции & Воркшопы'
-  AND mc.name = 'Мастер-классы'
-  AND e.category_id = mc.id;
+UPDATE categories SET name = 'Концерты', slug = 'concerts'
+WHERE name = 'Концерты & Вечеринки'
+  AND NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Концерты');
 
-DELETE FROM categories WHERE name = 'Мастер-классы';
+UPDATE categories SET name = 'Лекции', slug = 'lectures'
+WHERE name = 'Лекции & Воркшопы'
+  AND NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Лекции');
 
-INSERT INTO categories (name)
+UPDATE categories SET name = 'Спорт', slug = 'sport'
+WHERE name = 'Спорт & Активный отдых'
+  AND NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Спорт');
+
+UPDATE categories SET name = 'Выставки', slug = 'exhibitions'
+WHERE name = 'Выставки & Арт'
+  AND NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Выставки');
+
+UPDATE categories SET name = 'Мастер-классы', slug = 'workshops'
+WHERE name = 'Квизы & Настолки'
+  AND NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Мастер-классы');
+
+UPDATE categories SET name = 'Городские встречи', slug = 'community-meetups'
+WHERE name = 'Ламповые тусовки'
+  AND NOT EXISTS (SELECT 1 FROM categories WHERE name = 'Городские встречи');
+
+INSERT INTO categories (name, slug)
 VALUES
-  ('Кино & Театр'),
-  ('Концерты & Вечеринки'),
-  ('Лекции & Воркшопы'),
-  ('Спорт & Активный отдых'),
-  ('Выставки & Арт'),
-  ('Квизы & Настолки'),
-  ('Ламповые тусовки')
+  ('Выставки', 'exhibitions'),
+  ('Концерты', 'concerts'),
+  ('Театр и кино', 'theater-cinema'),
+  ('Мастер-классы', 'workshops'),
+  ('Лекции', 'lectures'),
+  ('Спорт', 'sport'),
+  ('Городские встречи', 'community-meetups')
+ON CONFLICT (name) DO UPDATE SET slug = COALESCE(categories.slug, EXCLUDED.slug);
+
+INSERT INTO districts (name, slug)
+VALUES
+  ('Центральный', 'central'),
+  ('Фабричный', 'fabrichny'),
+  ('Заволжский', 'zavolzhsky'),
+  ('Давыдовский', 'davydovsky'),
+  ('Черноречье', 'chernorechye')
 ON CONFLICT (name) DO NOTHING;
