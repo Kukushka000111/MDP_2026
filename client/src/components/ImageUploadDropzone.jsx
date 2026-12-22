@@ -23,14 +23,14 @@ export default function ImageUploadDropzone({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="form-label">Обложка мероприятия</span>
-        <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-100 p-0.5 text-xs dark:border-zinc-700 dark:bg-zinc-800">
+        <div className="inline-flex rounded-full border border-line bg-surface-muted/70 p-0.5 text-xs dark:border-[#2F2F2B] dark:bg-[#232320]">
           <button
             type="button"
             onClick={() => setMode("file")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition-colors duration-150 ${
               mode === "file"
-                ? "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100"
-                : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                ? "bg-surface text-ink shadow-sm dark:bg-[#1A1A18] dark:text-[#F4F3EF]"
+                : "text-ink-muted hover:text-ink dark:text-[#A8A59E] dark:hover:text-[#F4F3EF]"
             }`}
           >
             <IconUpload className="h-3.5 w-3.5" />
@@ -39,10 +39,10 @@ export default function ImageUploadDropzone({
           <button
             type="button"
             onClick={() => setMode("url")}
-            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition-colors duration-150 ${
               mode === "url"
-                ? "bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100"
-                : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                ? "bg-surface text-ink shadow-sm dark:bg-[#1A1A18] dark:text-[#F4F3EF]"
+                : "text-ink-muted hover:text-ink dark:text-[#A8A59E] dark:hover:text-[#F4F3EF]"
             }`}
           >
             <IconLink className="h-3.5 w-3.5" />
@@ -52,27 +52,27 @@ export default function ImageUploadDropzone({
       </div>
 
       {value ? (
-        <div className="group relative overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800">
+        <div className="group relative overflow-hidden rounded-[12px] border border-line bg-surface-muted dark:border-[#2F2F2B] dark:bg-[#232320]">
           <img
             src={value}
             alt="Превью обложки"
-            className="aspect-[16/9] max-h-56 w-full object-cover"
+            className="aspect-[16/10] max-h-60 w-full object-cover"
           />
-          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-zinc-950/45 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-ink/45 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
             <button
               type="button"
               onClick={() => {
                 if (mode === "file") inputRef.current?.click();
                 else onClear();
               }}
-              className="rounded-lg bg-white px-3 py-1.5 text-xs font-medium text-zinc-900 shadow-sm hover:bg-zinc-100"
+              className="rounded-[10px] bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:bg-paper"
             >
               Заменить фото
             </button>
             <button
               type="button"
               onClick={onClear}
-              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-rose-700"
+              className="inline-flex items-center gap-1 rounded-[10px] bg-terracotta px-3.5 py-2 text-xs font-medium text-white hover:bg-terracotta-hover"
             >
               <IconTrash className="h-3.5 w-3.5" />
               Удалить
@@ -96,21 +96,21 @@ export default function ImageUploadDropzone({
           }}
           onDragLeave={() => setDragging(false)}
           onDrop={handleDrop}
-          className={`flex w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-6 py-8 text-center transition-colors ${
+          className={`flex w-full flex-col items-center justify-center gap-2 rounded-[12px] border border-dashed px-6 py-8 text-center transition-colors duration-150 ${
             dragging
-              ? "border-blue-600 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/30"
-              : "border-zinc-300 bg-zinc-50/70 hover:border-blue-400 hover:bg-blue-50/30 dark:border-zinc-700 dark:bg-zinc-900/60 dark:hover:border-blue-600"
+              ? "border-terracotta bg-terracotta-soft/70 dark:bg-terracotta/15"
+              : "border-line-strong bg-paper hover:border-terracotta hover:bg-terracotta-soft/40 dark:border-[#3A3A35] dark:bg-[#141413] dark:hover:border-orange-500"
           }`}
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full border border-zinc-200 bg-white text-blue-700 shadow-sm dark:border-zinc-700 dark:bg-zinc-800 dark:text-blue-400">
-            <IconUpload className="h-5 w-5" />
+          <span className="flex h-10 w-10 items-center justify-center rounded-full border border-line bg-surface text-terracotta dark:border-[#2F2F2B] dark:bg-[#1A1A18] dark:text-orange-400">
+            <IconUpload className="h-4 w-4" />
           </span>
           <div>
-            <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-              Перетащите изображение сюда или <span className="text-blue-700 dark:text-blue-400">выберите файл</span>
+            <p className="text-sm font-medium text-ink dark:text-[#F4F3EF]">
+              Перетащите фото сюда или <span className="text-terracotta underline underline-offset-2">выберите файл</span>
             </p>
             <p className="mt-0.5 text-xs text-muted">
-              Рекомендуемый формат 16:9 · JPG, PNG или WebP до 5 МБ
+              Рекомендуем 16:10 · JPG, PNG или WebP до 5 МБ
             </p>
           </div>
           <input
@@ -124,7 +124,7 @@ export default function ImageUploadDropzone({
       ) : (
         <div className="space-y-1.5">
           <div className="relative">
-            <IconLink className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+            <IconLink className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               type="url"
               className="input-field pl-9"
@@ -134,7 +134,7 @@ export default function ImageUploadDropzone({
             />
           </div>
           <p className="text-xs text-muted">
-            Вставьте прямую ссылку на горизонтальную фотографию (16:9)
+            Прямая ссылка на горизонтальную фотографию (16:10)
           </p>
         </div>
       )}

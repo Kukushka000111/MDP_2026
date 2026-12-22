@@ -51,7 +51,7 @@ export default function NotificationBell({ token, showToast }) {
     <div className="relative" ref={panelRef}>
       <button
         type="button"
-        className="relative flex h-9 w-9 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+        className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors duration-150 hover:bg-surface-muted hover:text-ink dark:text-[#A8A59E] dark:hover:bg-[#262623] dark:hover:text-[#F4F3EF]"
         onClick={() => setOpen((prev) => !prev)}
         aria-label="Уведомления"
         title="Уведомления"
@@ -70,20 +70,20 @@ export default function NotificationBell({ token, showToast }) {
           <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
         {unreadCount > 0 && (
-          <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-blue-700 px-1 text-[10px] font-medium tabular-nums text-white dark:bg-blue-500">
+          <span className="absolute right-0.5 top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-terracotta px-1 text-[10px] font-semibold tabular-nums text-white">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 z-[1100] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center justify-between border-b border-zinc-200 px-3.5 py-2.5 dark:border-zinc-800">
-            <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Уведомления</p>
+        <div className="absolute right-0 z-[1100] mt-2 w-80 max-w-[90vw] overflow-hidden rounded-2xl border border-line bg-surface shadow-lg shadow-ink/5 dark:border-[#2F2F2B] dark:bg-[#1A1A18]">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3 dark:border-[#2F2F2B]">
+            <p className="font-display text-sm font-semibold text-ink dark:text-[#F4F3EF]">Уведомления</p>
             {unreadCount > 0 && (
               <button
                 type="button"
-                className="text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
+                className="text-xs font-medium text-terracotta hover:underline"
                 onClick={handleMarkAll}
               >
                 Прочитать все
@@ -92,19 +92,19 @@ export default function NotificationBell({ token, showToast }) {
           </div>
           <ul className="custom-scrollbar max-h-80 overflow-y-auto">
             {items.length === 0 && (
-              <li className="px-3.5 py-6 text-center text-sm text-muted">Новых уведомлений нет</li>
+              <li className="px-4 py-6 text-center text-sm text-muted">Новых уведомлений нет</li>
             )}
             {items.map((item) => (
               <li
                 key={item.id}
-                className={`border-b border-zinc-100 px-3.5 py-2.5 text-sm last:border-0 dark:border-zinc-800 ${
-                  item.read_at ? "bg-white dark:bg-zinc-900" : "bg-blue-50/50 dark:bg-blue-950/30"
+                className={`border-b border-line/70 px-4 py-3 text-sm last:border-0 dark:border-[#2F2F2B] ${
+                  item.read_at ? "bg-surface dark:bg-[#1A1A18]" : "bg-terracotta-soft/70 dark:bg-terracotta/15"
                 }`}
               >
-                <p className="font-medium text-zinc-900 dark:text-zinc-100">{item.title}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{item.body}</p>
+                <p className="font-medium text-ink dark:text-[#F4F3EF]">{item.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-ink-muted dark:text-[#A8A59E]">{item.body}</p>
                 <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <span className="text-[11px] tabular-nums text-zinc-400">
+                  <span className="text-[11px] tabular-nums text-ink-muted/80">
                     {new Date(item.created_at).toLocaleString("ru-RU", {
                       day: "numeric",
                       month: "short",
@@ -115,7 +115,7 @@ export default function NotificationBell({ token, showToast }) {
                   {!item.read_at && (
                     <button
                       type="button"
-                      className="text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
+                      className="text-xs font-medium text-terracotta hover:underline"
                       onClick={() => handleRead(item.id)}
                     >
                       Прочитано

@@ -21,7 +21,7 @@ export default function AdminStatsBar({ stats }) {
           <p
             className={`mt-1 text-2xl font-semibold tabular-nums ${
               item.highlight
-                ? "text-blue-700 dark:text-blue-400"
+                ? "text-terracotta dark:text-orange-400"
                 : "text-zinc-900 dark:text-zinc-100"
             }`}
           >

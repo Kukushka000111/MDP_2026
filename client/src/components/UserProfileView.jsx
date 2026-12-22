@@ -100,7 +100,7 @@ export default function UserProfileView({
                   onOpenPhoneVerify && (
                     <button
                       type="button"
-                      className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+                      className="font-medium text-terracotta hover:underline dark:text-orange-400"
                       onClick={onOpenPhoneVerify}
                     >
                       Подтвердить по SMS

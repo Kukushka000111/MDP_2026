@@ -127,7 +127,7 @@ export default function PhoneVerifyModal({
           {demoCode && (
             <div className="surface-muted flex items-center justify-between px-3 py-2 text-xs">
               <span className="text-muted">Тестовый SMS-шлюз:</span>
-              <code className="font-semibold tabular-nums text-blue-700 dark:text-blue-400">
+              <code className="font-semibold tabular-nums text-terracotta dark:text-orange-400">
                 {demoCode}
               </code>
             </div>
@@ -166,7 +166,7 @@ export default function PhoneVerifyModal({
             <button
               type="button"
               onClick={handleSendCode}
-              className="text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
+              className="text-xs font-medium text-terracotta hover:underline dark:text-orange-400"
             >
               Отправить код повторно
             </button>

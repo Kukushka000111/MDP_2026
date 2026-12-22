@@ -10,20 +10,23 @@ import EventPointPicker from "./EventPointPicker";
 import { IconArrowLeft, IconCheck, IconMapPin } from "./Icons";
 import ImageUploadDropzone from "./ImageUploadDropzone";
 
+const MAP_TILES_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const MAP_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
 const OFFICIAL_PIN = L.divIcon({
   className: "map-pin-icon",
   html: '<span class="map-pin-dot map-pin-dot--official"><span class="map-pin-inner"></span></span>',
-  iconSize: [26, 26],
-  iconAnchor: [13, 13],
-  popupAnchor: [0, -12]
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+  popupAnchor: [0, -14]
 });
 
 const COMMUNITY_PIN = L.divIcon({
   className: "map-pin-icon",
   html: '<span class="map-pin-dot map-pin-dot--community"><span class="map-pin-inner"></span></span>',
-  iconSize: [26, 26],
-  iconAnchor: [13, 13],
-  popupAnchor: [0, -12]
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+  popupAnchor: [0, -14]
 });
 
 function MapCenterUpdater({ latitude, longitude }) {
@@ -328,7 +331,7 @@ export default function EventFormSection({
             <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-300">
               <input
                 type="checkbox"
-                className="h-4 w-4 rounded border-zinc-300 accent-blue-700"
+                className="h-4 w-4 rounded border-line-strong accent-terracotta"
                 checked={eventForm.addressPublic === false}
                 onChange={(e) =>
                   setEventForm((prev) => ({ ...prev, addressPublic: !e.target.checked }))
@@ -392,7 +395,7 @@ export default function EventFormSection({
               </div>
               <button
                 type="button"
-                className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+                className="font-medium text-terracotta hover:underline"
                 onClick={onEditProfile}
               >
                 Изменить контакты
@@ -443,10 +446,7 @@ export default function EventFormSection({
                 zoom={MAP_DEFAULT_ZOOM}
                 style={{ height: "300px", width: "100%" }}
               >
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
+                <TileLayer attribution={MAP_ATTRIBUTION} url={MAP_TILES_URL} />
                 <EventPointPicker setEventForm={setEventForm} />
                 <MapCenterUpdater latitude={eventForm.latitude} longitude={eventForm.longitude} />
                 {hasMarker && (

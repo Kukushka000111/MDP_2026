@@ -884,7 +884,7 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="flex min-h-screen flex-col bg-paper text-ink transition-colors dark:bg-[#111110] dark:text-[#F4F3EF]">
       <Toast toasts={toasts} />
       <AttendApplyModal
         open={attendModal.open}
@@ -932,7 +932,7 @@ export default function App() {
         className={`mx-auto flex w-full flex-1 flex-col ${
           page === PAGES.FEED
             ? "min-h-0 max-w-none px-0 py-0"
-            : "max-w-7xl px-4 py-6 sm:px-6"
+            : "max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8"
         }`}
       >
         {(apiOffline || metaError) && (

@@ -11,17 +11,32 @@
 
   body {
     margin: 0;
-    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    @apply bg-zinc-50 text-zinc-900 antialiased transition-colors duration-150;
+    font-family: "Golos Text", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: #FAF9F6;
+    color: #18181B;
+    @apply antialiased transition-colors duration-150;
   }
 
   html.dark body {
-    @apply bg-zinc-950 text-zinc-100;
+    background-color: #111110;
+    color: #F4F3EF;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: "Manrope", "Golos Text", system-ui, sans-serif;
+    letter-spacing: -0.02em;
   }
 
   ::selection {
-    @apply bg-blue-600/20 text-zinc-900 dark:bg-blue-500/30 dark:text-zinc-100;
+    background-color: rgba(194, 65, 12, 0.16);
+    color: #18181B;
+  }
+
+  html.dark ::selection {
+    background-color: rgba(234, 88, 12, 0.32);
+    color: #FAF9F6;
   }
 
   dialog:modal {
@@ -36,42 +51,42 @@
 
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white transition-colors;
-    @apply hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700;
+    @apply inline-flex items-center justify-center gap-2 rounded-[10px] bg-ink px-4 py-2 text-sm font-medium text-white transition-colors duration-150;
+    @apply hover:bg-ink-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink;
     @apply disabled:cursor-not-allowed disabled:opacity-50;
-    @apply dark:bg-blue-600 dark:hover:bg-blue-500;
+    @apply dark:bg-[#F4F3EF] dark:text-[#18181B] dark:hover:bg-white;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-800 transition-colors;
-    @apply hover:bg-zinc-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700;
+    @apply inline-flex items-center justify-center gap-2 rounded-[10px] border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition-colors duration-150;
+    @apply hover:border-line-strong hover:bg-surface-muted/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta;
     @apply disabled:cursor-not-allowed disabled:opacity-50;
-    @apply dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800;
+    @apply dark:border-[#2F2F2B] dark:bg-[#1A1A18] dark:text-[#F4F3EF] dark:hover:bg-[#262623];
   }
 
   .btn-ghost {
-    @apply inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900;
-    @apply dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+    @apply inline-flex items-center gap-1.5 rounded-[10px] px-3 py-1.5 text-sm font-medium text-ink-muted transition-colors duration-150 hover:bg-surface-muted hover:text-ink;
+    @apply dark:text-[#A8A59E] dark:hover:bg-[#262623] dark:hover:text-[#F4F3EF];
   }
 
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-sm font-medium text-rose-700 transition-colors;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-[10px] border border-rose-200 bg-rose-50/80 px-3.5 py-2 text-sm font-medium text-rose-700 transition-colors duration-150;
     @apply hover:bg-rose-100 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/50;
   }
 
   .card-surface {
-    @apply rounded-xl border border-zinc-200/90 bg-white;
-    @apply dark:border-zinc-800 dark:bg-zinc-900;
+    @apply rounded-2xl border border-line bg-surface;
+    @apply dark:border-[#2F2F2B] dark:bg-[#1A1A18];
   }
 
   .input-field {
-    @apply w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 transition-colors;
-    @apply focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15;
-    @apply dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-blue-500 dark:focus:ring-blue-500/20;
+    @apply w-full rounded-[10px] border border-line bg-surface px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted/80 transition-colors duration-150;
+    @apply hover:border-line-strong focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/10;
+    @apply dark:border-[#2F2F2B] dark:bg-[#141413] dark:text-[#F4F3EF] dark:placeholder:text-[#7F7C75] dark:focus:border-[#F4F3EF] dark:focus:ring-white/10;
   }
 
   .section-heading {
-    @apply font-semibold tracking-tight text-zinc-900 dark:text-zinc-100;
+    @apply font-display font-bold tracking-[-0.02em] text-ink dark:text-[#F4F3EF];
   }
 
   .status-positive {
@@ -80,46 +95,46 @@
   }
 
   .surface-muted {
-    @apply rounded-lg border border-zinc-200/80 bg-zinc-50;
-    @apply dark:border-zinc-800 dark:bg-zinc-950/60;
+    @apply rounded-[10px] border border-line bg-surface-muted/70;
+    @apply dark:border-[#2F2F2B] dark:bg-[#232320];
   }
 
   .empty-state {
-    @apply rounded-xl border border-zinc-200 bg-white px-6 py-10 text-center text-sm text-zinc-500;
-    @apply dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400;
+    @apply rounded-2xl border border-line bg-surface px-6 py-10 text-center text-sm text-ink-muted;
+    @apply dark:border-[#2F2F2B] dark:bg-[#1A1A18] dark:text-[#A8A59E];
   }
 
   .form-label {
-    @apply text-sm font-medium text-zinc-700 dark:text-zinc-300;
+    @apply text-sm font-medium text-ink dark:text-[#E7E5E0];
   }
 
   .text-muted {
-    @apply text-zinc-500 dark:text-zinc-400;
+    @apply text-ink-muted dark:text-[#A8A59E];
   }
 
   .tab-bar {
-    @apply inline-flex gap-1 rounded-lg border border-zinc-200 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900;
+    @apply inline-flex items-center gap-1 rounded-full border border-line bg-surface p-1 dark:border-[#2F2F2B] dark:bg-[#1A1A18];
   }
 
   .tab-btn {
-    @apply rounded-md px-3 py-1.5 text-sm font-medium transition-colors;
+    @apply rounded-full px-3.5 py-1.5 text-sm font-medium transition-colors duration-150;
   }
 
   .tab-btn-active {
-    @apply bg-white text-zinc-900 shadow-sm dark:bg-zinc-800 dark:text-zinc-100;
+    @apply bg-ink text-white dark:bg-[#F4F3EF] dark:text-[#18181B];
   }
 
   .tab-btn-inactive {
-    @apply text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200;
+    @apply text-ink-muted hover:text-ink dark:text-[#A8A59E] dark:hover:text-[#F4F3EF];
   }
 
   .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: #d4d4d8 transparent;
+    scrollbar-color: #D6D3CC transparent;
   }
 
   html.dark .custom-scrollbar {
-    scrollbar-color: #3f3f46 transparent;
+    scrollbar-color: #3F3F3A transparent;
   }
 
   .custom-scrollbar::-webkit-scrollbar {
@@ -131,13 +146,71 @@
   }
 
   .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: #d4d4d8;
+    background-color: #D6D3CC;
     border-radius: 9999px;
   }
 
   html.dark .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: #3f3f46;
+    background-color: #3F3F3A;
   }
+}
+
+.leaflet-container {
+  font-family: "Golos Text", system-ui, sans-serif;
+  background-color: #F3F1EC;
+}
+
+.leaflet-tile-pane {
+  filter: grayscale(0.92) contrast(0.92) brightness(1.04) sepia(0.1);
+}
+
+html.dark .leaflet-tile-pane {
+  filter: grayscale(0.95) invert(0.92) contrast(0.9) brightness(0.95);
+}
+
+.leaflet-bar {
+  border: 1px solid #E8E6E1 !important;
+  border-radius: 10px !important;
+  box-shadow: 0 2px 8px rgba(24, 24, 27, 0.08) !important;
+  overflow: hidden;
+}
+
+.leaflet-bar a {
+  background-color: #FFFFFF !important;
+  color: #18181B !important;
+  border-bottom: 1px solid #E8E6E1 !important;
+  width: 32px !important;
+  height: 32px !important;
+  line-height: 32px !important;
+}
+
+.leaflet-bar a:last-child {
+  border-bottom: 0 !important;
+}
+
+.leaflet-bar a:hover {
+  background-color: #F3F1EC !important;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px !important;
+  border: 1px solid #E8E6E1;
+  box-shadow: 0 8px 24px rgba(24, 24, 27, 0.12) !important;
+  color: #18181B !important;
+}
+
+.leaflet-popup-tip {
+  box-shadow: none !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(250, 249, 246, 0.85) !important;
+  color: #6B6862 !important;
+  font-size: 10px !important;
+}
+
+.leaflet-control-attribution a {
+  color: #18181B !important;
 }
 
 .map-pin-icon {
@@ -147,28 +220,33 @@
 
 .map-pin-dot {
   display: flex;
-  height: 26px;
-  width: 26px;
+  height: 28px;
+  width: 28px;
   align-items: center;
   justify-content: center;
   border-radius: 9999px;
-  border: 2px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+  border: 2.5px solid #FFFFFF;
+  box-shadow: 0 3px 10px rgba(24, 24, 27, 0.25);
+  transition: transform 150ms ease;
+}
+
+.map-pin-dot:hover {
+  transform: scale(1.1);
 }
 
 .map-pin-dot--official {
-  background-color: #1d4ed8;
+  background-color: #18181B;
 }
 
 .map-pin-dot--community {
-  background-color: #d97706;
+  background-color: #C2410C;
 }
 
 .map-pin-inner {
   height: 8px;
   width: 8px;
   border-radius: 9999px;
-  background-color: #ffffff;
+  background-color: #FAF9F6;
 }
 
 body.modal-open .leaflet-container,

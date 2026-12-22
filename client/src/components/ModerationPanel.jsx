@@ -316,7 +316,7 @@ export default function ModerationPanel({
                         <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            className="text-left text-base font-semibold text-zinc-900 hover:text-blue-700 hover:underline dark:text-zinc-100 dark:hover:text-blue-400"
+                            className="text-left text-base font-semibold text-ink hover:text-terracotta hover:underline dark:text-[#F4F3EF] dark:hover:text-orange-400"
                             onClick={() => onOpenEvent?.(item.id)}
                           >
                             {item.title}
@@ -438,7 +438,7 @@ export default function ModerationPanel({
                     <div>
                       <button
                         type="button"
-                        className="text-left text-sm font-semibold text-blue-700 hover:underline dark:text-blue-400"
+                        className="text-left text-sm font-semibold text-ink hover:text-terracotta hover:underline dark:text-[#F4F3EF] dark:hover:text-orange-400"
                         onClick={() => onOpenEvent?.(item.event_id)}
                       >
                         {item.event_title}

@@ -39,7 +39,7 @@ export default function ModalOverlay({ open, onClose, labelledBy, children }) {
     <dialog
       ref={dialogRef}
       aria-labelledby={labelledBy}
-      className="m-auto w-full max-w-md rounded-xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-lg backdrop:bg-black/45 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+      className="m-auto w-full max-w-md rounded-2xl border border-line bg-surface p-0 text-ink shadow-xl shadow-ink/10 backdrop:bg-ink/40 dark:border-[#2F2F2B] dark:bg-[#1A1A18] dark:text-[#F4F3EF]"
       onClose={() => {
         document.body.classList.remove("modal-open");
         if (open) onClose?.();
@@ -54,7 +54,7 @@ export default function ModalOverlay({ open, onClose, labelledBy, children }) {
         pressedOutsideRef.current = false;
       }}
     >
-      {open ? <div className="p-5">{children}</div> : null}
+      {open ? <div className="p-6">{children}</div> : null}
     </dialog>
   );
 }

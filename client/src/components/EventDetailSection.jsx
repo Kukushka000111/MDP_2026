@@ -31,20 +31,23 @@ import {
 import OrganizerContacts from "./OrganizerContacts";
 import UserLink from "./UserLink";
 
+const MAP_TILES_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const MAP_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
 const OFFICIAL_PIN = L.divIcon({
   className: "map-pin-icon",
   html: '<span class="map-pin-dot map-pin-dot--official"><span class="map-pin-inner"></span></span>',
-  iconSize: [26, 26],
-  iconAnchor: [13, 13],
-  popupAnchor: [0, -12]
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+  popupAnchor: [0, -14]
 });
 
 const COMMUNITY_PIN = L.divIcon({
   className: "map-pin-icon",
   html: '<span class="map-pin-dot map-pin-dot--community"><span class="map-pin-inner"></span></span>',
-  iconSize: [26, 26],
-  iconAnchor: [13, 13],
-  popupAnchor: [0, -12]
+  iconSize: [28, 28],
+  iconAnchor: [14, 14],
+  popupAnchor: [0, -14]
 });
 
 export default function EventDetailSection({
@@ -161,7 +164,7 @@ export default function EventDetailSection({
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {isOfficial ? (
-                <span className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/50 dark:text-blue-300">
+                <span className="inline-flex items-center gap-1 rounded-full border border-line bg-paper px-2.5 py-0.5 font-medium text-ink dark:border-[#3A3A35] dark:bg-[#232320] dark:text-[#E7E5E0]">
                   <IconCheck className="h-3 w-3" />
                   Официальная афиша
                 </span>
@@ -269,10 +272,7 @@ export default function EventDetailSection({
                 zoom={15}
                 style={{ height: "260px", width: "100%" }}
               >
-                <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                />
+                <TileLayer attribution={MAP_ATTRIBUTION} url={MAP_TILES_URL} />
                 <Marker
                   position={[Number(eventDetails.latitude), Number(eventDetails.longitude)]}
                   icon={isOfficial ? OFFICIAL_PIN : COMMUNITY_PIN}

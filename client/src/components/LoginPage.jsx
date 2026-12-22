@@ -100,7 +100,7 @@ export default function LoginPage({ onSuccess, onNavigate, showToast }) {
         Ещё нет аккаунта?{" "}
         <button
           type="button"
-          className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+          className="font-medium text-terracotta hover:underline dark:text-orange-400"
           onClick={() => onNavigate(PAGES.REGISTER)}
         >
           Зарегистрироваться

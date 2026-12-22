@@ -151,7 +151,7 @@ export default function RegisterPage({ onSuccess, onNavigate, showToast }) {
         {demoCode && (
           <div className="surface-muted mt-4 flex items-center justify-between px-3.5 py-2.5 text-xs">
             <span className="text-muted">Тестовый SMS-шлюз:</span>
-            <code className="font-semibold tabular-nums text-blue-700 dark:text-blue-400">
+            <code className="font-semibold tabular-nums text-terracotta dark:text-orange-400">
               {demoCode}
             </code>
           </div>
@@ -212,7 +212,7 @@ export default function RegisterPage({ onSuccess, onNavigate, showToast }) {
           <button
             type="button"
             onClick={handleResendCode}
-            className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+            className="font-medium text-terracotta hover:underline dark:text-orange-400"
           >
             Отправить новый код
           </button>
@@ -348,7 +348,7 @@ export default function RegisterPage({ onSuccess, onNavigate, showToast }) {
         Уже зарегистрированы?{" "}
         <button
           type="button"
-          className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+          className="font-medium text-terracotta hover:underline dark:text-orange-400"
           onClick={() => onNavigate(PAGES.LOGIN)}
         >
           Войти
