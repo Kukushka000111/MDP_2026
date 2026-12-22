@@ -8,9 +8,10 @@ import {
   createEvent,
   deleteEvent,
   getAdminStats,
-  getEventReports,
   getEventDetails,
+  getEventReports,
   getEvents,
+  getFavoriteEvents,
   getMe,
   getMeta,
   getModerationQueue,
@@ -18,15 +19,14 @@ import {
   getMyCreatedEvents,
   getMyProfile,
   getParticipants,
-  getUserProfile,
   getReviews,
-  reportEvent,
-  getFavoriteEvents,
   getServerFavorites,
+  getUserProfile,
   leaveEvent,
   moderateEvent,
-  removeServerFavorite,
   removeEventParticipant,
+  removeServerFavorite,
+  reportEvent,
   reviewEventRegistration,
   updateEvent,
   updateMyTheme,
@@ -34,23 +34,25 @@ import {
 } from "./api";
 import AppFooter from "./components/AppFooter";
 import AppHeader from "./components/AppHeader";
-import ReportEventModal from "./components/ReportEventModal";
 import AttendApplyModal from "./components/AttendApplyModal";
 import EventDetailSection from "./components/EventDetailSection";
 import EventFormSection from "./components/EventFormSection";
-import FeedSection from "./components/FeedSection";
 import FavoritesSection from "./components/FavoritesSection";
+import FeedSection from "./components/FeedSection";
+import LoginPage from "./components/LoginPage";
 import ModerationPanel from "./components/ModerationPanel";
 import MyActivitySection from "./components/MyActivitySection";
-import LoginPage from "./components/LoginPage";
+import PhoneVerifyModal from "./components/PhoneVerifyModal";
 import ProfileEditSection from "./components/ProfileEditSection";
-import UserProfileView from "./components/UserProfileView";
 import RegisterPage from "./components/RegisterPage";
-import Toast from "./Toast";
-import { FAVORITES_KEY, PAGE_SIZE, PAGE_TITLES, PAGES, TOKEN_KEY } from "./constants";
+import ReportEventModal from "./components/ReportEventModal";
+import UserProfileView from "./components/UserProfileView";
+import { FAVORITES_KEY, PAGE_SIZE, PAGES, TOKEN_KEY } from "./constants";
 import { applyTheme, getStoredTheme, normalizeTheme } from "./theme";
+import Toast from "./Toast";
 import {
   EMPTY_EVENT_FORM,
+  isStaffRole,
   readImageFileAsDataUrl,
   toDatetimeLocalValue,
   validateEventForm
@@ -97,10 +99,11 @@ export default function App() {
   const [eventsTotalPages, setEventsTotalPages] = useState(1);
   const [adminStats, setAdminStats] = useState(null);
   const [eventDetails, setEventDetails] = useState(null);
+  const [eventNotFound, setEventNotFound] = useState(false);
   const [routeEventId, setRouteEventId] = useState(initialRoute.eventId);
   const [routeUserId, setRouteUserId] = useState(initialRoute.userId);
   const [viewedProfile, setViewedProfile] = useState(null);
-  const [meta, setMeta] = useState({ categories: [] });
+  const [meta, setMeta] = useState({ categories: [], districts: [], rejectionReasons: [] });
   const [favorites, setFavorites] = useState(parseLocalFavorites);
   const [favoriteEventsList, setFavoriteEventsList] = useState([]);
   const [token, setToken] = useState(localStorage.getItem(TOKEN_KEY) || "");
@@ -120,11 +123,11 @@ export default function App() {
   const [queue, setQueue] = useState([]);
   const [eventReports, setEventReports] = useState([]);
   const [theme, setTheme] = useState(getStoredTheme);
-  const [activeEventId, setActiveEventId] = useState("");
   const [reviewsByEvent, setReviewsByEvent] = useState({});
   const [reviewForm, setReviewForm] = useState({ rating: 5, body: "" });
   const [attendModal, setAttendModal] = useState({ open: false, eventId: "", title: "" });
   const [reportModal, setReportModal] = useState({ open: false, eventId: "", title: "" });
+  const [phoneVerifyOpen, setPhoneVerifyOpen] = useState(false);
   const [eventSubmitMessage, setEventSubmitMessage] = useState("");
   const [eventSubmitError, setEventSubmitError] = useState("");
   const [eventFieldErrors, setEventFieldErrors] = useState({});
@@ -132,9 +135,11 @@ export default function App() {
   const [filters, setFilters] = useState({
     q: "",
     categoryId: "",
+    districtId: "",
     eventType: "",
     dateFrom: "",
-    dateTo: ""
+    dateTo: "",
+    archive: false
   });
 
   function applyRoute(route) {
@@ -165,6 +170,14 @@ export default function App() {
       window.location.hash = nextPage;
     }
   }
+
+  const showToast = useCallback((message, type = "info") => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((item) => item.id !== id));
+    }, 4000);
+  }, []);
 
   const syncThemeFromProfile = useCallback((profile) => {
     if (!profile?.theme) return;
@@ -201,13 +214,174 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  const reloadMeta = useCallback(async () => {
+    try {
+      setMeta(await getMeta());
+      setMetaError(false);
+    } catch (_error) {
+      setMetaError(true);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!token) return;
+    reloadMeta();
+  }, [reloadMeta]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const healthy = await checkApiHealth();
+        setApiOffline(!healthy);
+      } catch (_error) {
+        setApiOffline(true);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQ(filters.q), 280);
+    return () => clearTimeout(timer);
+  }, [filters.q]);
+
+  useEffect(() => {
+    if (page !== PAGES.EVENT || !routeEventId) return undefined;
+    let cancelled = false;
+    setEventNotFound(false);
+    (async () => {
+      try {
+        const [detail, revData] = await Promise.all([
+          getEventDetails(routeEventId, token),
+          getReviews(routeEventId).catch(() => ({ items: [], averageRating: null, totalCount: 0 }))
+        ]);
+        if (!cancelled) {
+          setEventDetails(detail);
+          setReviewsByEvent((prev) => ({ ...prev, [routeEventId]: revData }));
+        }
+      } catch (_error) {
+        if (!cancelled) {
+          setEventDetails(null);
+          setEventNotFound(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [page, routeEventId, token]);
+
+  useEffect(() => {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
+  }, [favorites]);
+
+  useEffect(() => {
+    if (
+      !token
+      && [PAGES.PROFILE, PAGES.PROFILE_EDIT, PAGES.MY_EVENTS, PAGES.ATTENDING, PAGES.MODERATION, PAGES.CREATE_EVENT].includes(page)
+    ) {
+      navigate(PAGES.LOGIN);
+    }
+    if (token && (page === PAGES.LOGIN || page === PAGES.REGISTER)) {
+      navigate(PAGES.FEED);
+    }
+  }, [token, page]);
+
+  const loadEvents = useCallback(
+    async (targetPage) => {
+      setLoading(true);
+      try {
+        const result = await getEvents(
+          { ...filters, q: debouncedQ },
+          { page: targetPage, limit: PAGE_SIZE }
+        );
+        setEvents(result.items);
+        setEventsTotal(result.total);
+        setEventsPage(result.page);
+        setEventsTotalPages(result.totalPages);
+        setApiOffline(false);
+      } catch (_error) {
+        setEvents([]);
+        setEventsTotal(0);
+        setEventsTotalPages(1);
+        setApiOffline(true);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [filters, debouncedQ]
+  );
+
+  useEffect(() => {
+    setEventsPage(1);
+  }, [
+    filters.categoryId,
+    filters.districtId,
+    filters.eventType,
+    filters.dateFrom,
+    filters.dateTo,
+    filters.archive,
+    debouncedQ
+  ]);
+
+  useEffect(() => {
+    loadEvents(eventsPage);
+  }, [loadEvents, eventsPage]);
+
+  function logout() {
+    setToken("");
+    setUser(null);
+    setMyProfile(null);
+    setMyEvents([]);
+    setMyAttending([]);
+    localStorage.removeItem(TOKEN_KEY);
+    setFavorites(parseLocalFavorites());
+    navigate(PAGES.FEED);
+  }
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        localStorage.setItem(TOKEN_KEY, token);
+        const me = await getMe(token);
+        if (cancelled) return;
+        setUser(me.user);
+        syncThemeFromProfile(me.user);
+        for (const eventId of favorites) {
+          await addServerFavorite(token, eventId).catch(() => null);
+        }
+        const [serverFavs, profile, created, attending] = await Promise.all([
+          getServerFavorites(token),
+          getMyProfile(token),
+          getMyCreatedEvents(token),
+          getMyAttendingEvents(token)
+        ]);
+        if (cancelled) return;
+        setFavorites(serverFavs);
+        setMyProfile(profile);
+        syncThemeFromProfile(profile);
+        setMyEvents(created);
+        setMyAttending(attending);
+      } catch (error) {
+        if (!cancelled) {
+          showToast(error.message, "error");
+          logout();
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, syncThemeFromProfile]);
+
+  useEffect(() => {
+    if (!token) return undefined;
     let cancelled = false;
 
     (async () => {
       try {
-        if (page === PAGES.PROFILE) {
+        if (page === PAGES.PROFILE || page === PAGES.CREATE_EVENT) {
           const profile = await getMyProfile(token);
           if (!cancelled) setMyProfile(profile);
         }
@@ -233,138 +407,31 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [page, token]);
-
-  function showToast(message, type = "info") {
-    const id = `${Date.now()}-${Math.random()}`;
-    setToasts((prev) => [...prev, { id, message, type }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4000);
-  }
+  }, [page, token, showToast]);
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQ(filters.q), 300);
-    return () => clearTimeout(timer);
-  }, [filters.q]);
-
-  useEffect(() => {
+    if (!token || !isStaffRole(user?.role)) return undefined;
+    let cancelled = false;
     (async () => {
-      if (page !== PAGES.EVENT || !routeEventId) return;
-      try {
-        setEventDetails(await getEventDetails(routeEventId, token));
-      } catch (_error) {
-        setEventDetails(null);
-      }
-    })();
-  }, [page, routeEventId, token]);
-
-  useEffect(() => {
-    localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
-  }, [favorites]);
-
-  useEffect(() => {
-    if (!token && [PAGES.PROFILE, PAGES.MY_EVENTS, PAGES.ATTENDING, PAGES.MODERATION].includes(page)) {
-      navigate(PAGES.LOGIN);
-    }
-    if (token && (page === PAGES.LOGIN || page === PAGES.REGISTER)) {
-      navigate(PAGES.FEED);
-    }
-  }, [token, page]);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const healthy = await checkApiHealth();
-        setApiOffline(!healthy);
-      } catch (_error) {
-        setApiOffline(true);
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        setMeta(await getMeta());
-        setMetaError(false);
-      } catch (_error) {
-        setMetaError(true);
-      }
-    })();
-  }, []);
-
-  const loadEvents = useCallback(async (page) => {
-    setLoading(true);
-    try {
-      const result = await getEvents(
-        { ...filters, q: debouncedQ },
-        { page, limit: PAGE_SIZE }
-      );
-      setEvents(result.items);
-      setEventsTotal(result.total);
-      setEventsPage(result.page);
-      setEventsTotalPages(result.totalPages);
-      setApiOffline(false);
-    } catch (_error) {
-      setEvents([]);
-      setEventsTotal(0);
-      setEventsTotalPages(1);
-      setApiOffline(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters, debouncedQ]);
-
-  useEffect(() => {
-    setEventsPage(1);
-  }, [filters.categoryId, filters.eventType, filters.dateFrom, filters.dateTo, debouncedQ]);
-
-  useEffect(() => {
-    loadEvents(eventsPage);
-  }, [loadEvents, eventsPage]);
-
-  useEffect(() => {
-    (async () => {
-      if (!token) return;
-      localStorage.setItem(TOKEN_KEY, token);
-      const me = await getMe(token);
-      setUser(me.user);
-      syncThemeFromProfile(me.user);
-      for (const eventId of favorites) {
-        await addServerFavorite(token, eventId);
-      }
-      setFavorites(await getServerFavorites(token));
-      const [profile, created, attending] = await Promise.all([
-        getMyProfile(token),
-        getMyCreatedEvents(token),
-        getMyAttendingEvents(token)
-      ]);
-      setMyProfile(profile);
-      syncThemeFromProfile(profile);
-      setMyEvents(created);
-      setMyAttending(attending);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, syncThemeFromProfile]);
-
-  useEffect(() => {
-    (async () => {
-      if (!token || user?.role !== "ADMIN") return;
       try {
         const [queueItems, stats, reports] = await Promise.all([
           getModerationQueue(token, moderationFilter),
           getAdminStats(token),
           getEventReports(token)
         ]);
-        setQueue(queueItems);
-        setAdminStats(stats);
-        setEventReports(reports);
+        if (!cancelled) {
+          setQueue(queueItems);
+          setAdminStats(stats);
+          setEventReports(reports);
+        }
       } catch (error) {
-        showToast(error.message, "error");
+        if (!cancelled) showToast(error.message, "error");
       }
     })();
-  }, [token, user, moderationFilter]);
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user, moderationFilter, showToast]);
 
   const registrationStatusMap = useMemo(() => {
     const map = new Map();
@@ -383,7 +450,8 @@ export default function App() {
 
   const organizerPreview = useMemo(() => {
     if (!myProfile) return null;
-    const name = `${myProfile.first_name || ""} ${myProfile.last_name || ""}`.trim()
+    const name =
+      `${myProfile.first_name || ""} ${myProfile.last_name || ""}`.trim()
       || myProfile.display_name;
     return {
       name,
@@ -393,10 +461,14 @@ export default function App() {
     };
   }, [myProfile]);
 
+  const isPhoneVerified = Boolean(
+    myProfile?.is_phone_verified ?? user?.is_phone_verified ?? isStaffRole(user?.role)
+  );
+
   useEffect(() => {
     if (page !== PAGES.USER || !routeUserId) {
       setViewedProfile(null);
-      return;
+      return undefined;
     }
     let cancelled = false;
     (async () => {
@@ -413,13 +485,13 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [page, routeUserId, token]);
+  }, [page, routeUserId, token, showToast]);
 
   async function toggleFavorite(id) {
     const isActive = favorites.includes(id);
     if (!token) {
       setFavorites((prev) => (isActive ? prev.filter((item) => item !== id) : [...prev, id]));
-      showToast(isActive ? "Убрано из избранного" : "Добавлено в избранное");
+      showToast(isActive ? "Убрано из избранного" : "Сохранено в избранное");
       return;
     }
     try {
@@ -429,7 +501,7 @@ export default function App() {
       if (page === PAGES.FAVORITES) {
         setFavoriteEventsList(await getFavoriteEvents(token));
       }
-      showToast(isActive ? "Убрано из избранного" : "Добавлено в избранное", "success");
+      showToast(isActive ? "Убрано из избранного" : "Сохранено в избранное", "success");
     } catch (error) {
       showToast(error.message, "error");
     }
@@ -446,9 +518,10 @@ export default function App() {
   function handleAttendAction(eventId, currentStatus) {
     if (!token) return;
     const event =
-      events.find((item) => item.id === eventId) || (eventDetails?.id === eventId ? eventDetails : null);
+      events.find((item) => item.id === eventId)
+      || (eventDetails?.id === eventId ? eventDetails : null);
     if (event && (event.created_by === user?.id || myEventIds.has(eventId))) {
-      showToast("Организатор не может записаться на своё мероприятие", "error");
+      showToast("Организатор не может записаться на собственное событие", "error");
       return;
     }
     if (currentStatus === "APPROVED" || currentStatus === "PENDING") {
@@ -466,7 +539,7 @@ export default function App() {
       await leaveEvent(token, eventId);
       await refreshAttendState(eventId);
       showToast(
-        currentStatus === "PENDING" ? "Заявка отменена" : "Запись отменена",
+        currentStatus === "PENDING" ? "Заявка отозвана" : "Запись отменена",
         "success"
       );
     } catch (error) {
@@ -494,7 +567,7 @@ export default function App() {
       setParticipantsByEvent((prev) => ({ ...prev, [eventId]: items }));
       setMyEvents(await getMyCreatedEvents(token));
       await loadEvents(eventsPage);
-      showToast(status === "APPROVED" ? "Заявка одобрена" : "Заявка отклонена", "success");
+      showToast(status === "APPROVED" ? "Запись подтверждена" : "Заявка отклонена", "success");
     } catch (error) {
       showToast(error.message, "error");
     }
@@ -503,7 +576,7 @@ export default function App() {
   async function handleKickParticipant(eventId, userId, displayName) {
     if (!token) return;
     const label = displayName || "участника";
-    if (!window.confirm(`Исключить ${label} с мероприятия?`)) return;
+    if (!window.confirm(`Исключить ${label} из списка участников?`)) return;
     try {
       await removeEventParticipant(token, eventId, userId);
       const items = await getParticipants(token, eventId);
@@ -524,16 +597,35 @@ export default function App() {
     setUser((prev) =>
       prev
         ? {
-          ...prev,
-          display_name: item.display_name,
-          first_name: item.first_name,
-          last_name: item.last_name
-        }
+            ...prev,
+            display_name: item.display_name,
+            first_name: item.first_name,
+            last_name: item.last_name,
+            phone: item.phone,
+            is_phone_verified: item.is_phone_verified
+          }
         : prev
     );
     if (page === PAGES.PROFILE_EDIT) {
       navigate(PAGES.PROFILE);
     }
+  }
+
+  function handlePhoneVerified(result) {
+    if (result?.profile) {
+      setMyProfile(result.profile);
+    } else {
+      setMyProfile((prev) => (prev ? { ...prev, is_phone_verified: true } : prev));
+    }
+    setUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            phone: result?.user?.phone || prev.phone,
+            is_phone_verified: true
+          }
+        : prev
+    );
   }
 
   async function handleAuthSuccess(result) {
@@ -550,18 +642,7 @@ export default function App() {
     setMyEvents(created);
     setMyAttending(attending);
     navigate(PAGES.FEED);
-    showToast("Добро пожаловать!", "success");
-  }
-
-  function logout() {
-    setToken("");
-    setUser(null);
-    setMyProfile(null);
-    setMyEvents([]);
-    setMyAttending([]);
-    localStorage.removeItem(TOKEN_KEY);
-    setFavorites(parseLocalFavorites());
-    navigate(PAGES.FEED);
+    showToast("Вход выполнен", "success");
   }
 
   function buildEventPayload() {
@@ -571,23 +652,27 @@ export default function App() {
         : Number(eventForm.maxParticipants);
 
     return {
-      title: eventForm.title,
+      title: eventForm.title.trim(),
       description: eventForm.description || "",
       categoryId: eventForm.categoryId,
-      address: eventForm.address,
-      addressPublic: Boolean(eventForm.addressPublic),
-      latitude: eventForm.latitude ? Number(eventForm.latitude) : null,
-      longitude: eventForm.longitude ? Number(eventForm.longitude) : null,
+      districtId: eventForm.districtId || null,
+      address: eventForm.address.trim(),
+      addressPublic: eventForm.addressPublic !== false,
+      latitude: eventForm.latitude !== "" ? Number(eventForm.latitude) : null,
+      longitude: eventForm.longitude !== "" ? Number(eventForm.longitude) : null,
       imageUrl: eventForm.imageUrl || "",
       startsAt: new Date(eventForm.startsAt).toISOString(),
       endsAt: new Date(eventForm.endsAt).toISOString(),
       maxParticipants,
-      eventType: eventForm.eventType
+      eventType: user?.role === "ADMIN" ? eventForm.eventType : "COMMUNITY"
     };
   }
 
   function resetEventForm() {
-    setEventForm(EMPTY_EVENT_FORM);
+    setEventForm({
+      ...EMPTY_EVENT_FORM,
+      eventType: user?.role === "ADMIN" ? "OFFICIAL" : "COMMUNITY"
+    });
     setEditingEventId("");
     setEventFieldErrors({});
   }
@@ -598,8 +683,9 @@ export default function App() {
       title: item.title || "",
       description: item.description || "",
       categoryId: item.category_id || "",
+      districtId: item.district_id || "",
       address: item.address || "",
-      addressPublic: item.address_public === true || item.address_public === "t",
+      addressPublic: !(item.address_public === false || item.address_public === "f"),
       latitude: item.latitude != null ? String(item.latitude) : "",
       longitude: item.longitude != null ? String(item.longitude) : "",
       imageUrl: item.image_url || "",
@@ -611,7 +697,6 @@ export default function App() {
     setEventSubmitMessage("");
     setEventSubmitError("");
     navigate(PAGES.CREATE_EVENT);
-    showToast("Измените поля и нажмите «Сохранить»");
   }
 
   async function handleImageFileChange(event) {
@@ -620,7 +705,7 @@ export default function App() {
     try {
       const dataUrl = await readImageFileAsDataUrl(file);
       setEventForm((prev) => ({ ...prev, imageUrl: dataUrl }));
-      showToast("Фото добавлено", "success");
+      showToast("Обложка прикреплена", "success");
     } catch (error) {
       showToast(error.message, "error");
       event.target.value = "";
@@ -632,7 +717,15 @@ export default function App() {
     if (!token) return;
     setEventSubmitMessage("");
     setEventSubmitError("");
-    const fieldErrors = validateEventForm(eventForm);
+
+    if (user?.role === "USER" && !isPhoneVerified) {
+      const msg = "Подтвердите номер телефона перед отправкой заявки";
+      setEventSubmitError(msg);
+      setPhoneVerifyOpen(true);
+      return;
+    }
+
+    const fieldErrors = validateEventForm(eventForm, { isEditing: Boolean(editingEventId) });
     setEventFieldErrors(fieldErrors);
     if (Object.keys(fieldErrors).length > 0) {
       const message = Object.values(fieldErrors)[0];
@@ -643,33 +736,48 @@ export default function App() {
 
     try {
       const payload = buildEventPayload();
+      const isDirectOfficial = user?.role === "ADMIN" && payload.eventType === "OFFICIAL";
+
       if (editingEventId) {
         await updateEvent(token, editingEventId, payload);
-        setEventSubmitMessage("Изменения сохранены и отправлены на модерацию.");
-        showToast("Мероприятие обновлено", "success");
+        showToast("Изменения карточки сохранены", "success");
       } else {
         await createEvent(token, payload);
-        setEventSubmitMessage("Мероприятие отправлено на модерацию.");
-        showToast("Мероприятие создано", "success");
+        showToast(
+          isDirectOfficial
+            ? "Официальное событие опубликовано в афише"
+            : "Заявка отправлена на модерацию",
+          "success"
+        );
       }
       resetEventForm();
-      setEventFieldErrors({});
       await loadEvents(1);
       setMyEvents(await getMyCreatedEvents(token));
-      navigate(PAGES.MY_EVENTS);
+      if (isStaffRole(user?.role)) {
+        const [queueItems, stats] = await Promise.all([
+          getModerationQueue(token, moderationFilter),
+          getAdminStats(token)
+        ]);
+        setQueue(queueItems);
+        setAdminStats(stats);
+      }
+      navigate(isDirectOfficial ? PAGES.FEED : PAGES.MY_EVENTS);
     } catch (error) {
-      const message = error?.message || "Не удалось сохранить мероприятие.";
+      const message = error?.message || "Не удалось сохранить карточку";
       setEventSubmitError(message);
       showToast(message, "error");
     }
   }
 
-  async function applyModeration(eventId, status) {
+  async function applyModeration(eventId, status, rejectionReason = "") {
     if (!token) return;
     try {
       await moderateEvent(token, eventId, {
         status,
-        moderationComment: moderationComments[eventId] || (status === "NEEDS_EDIT" ? "Нужно уточнить данные" : "")
+        rejectionReason,
+        moderationComment:
+          moderationComments[eventId]
+          || (status === "NEEDS_EDIT" ? "Уточните адрес или описание события" : "")
       });
       const [queueItems, stats] = await Promise.all([
         getModerationQueue(token, moderationFilter),
@@ -678,31 +786,40 @@ export default function App() {
       setQueue(queueItems);
       setAdminStats(stats);
       await loadEvents(eventsPage);
-      showToast("Статус модерации обновлён", "success");
+      showToast(
+        status === "APPROVED"
+          ? "Мероприятие опубликовано"
+          : status === "REJECTED"
+            ? "Заявка отклонена"
+            : "Отправлено на доработку",
+        "success"
+      );
     } catch (error) {
       showToast(error.message, "error");
     }
   }
 
-  async function openReviews(eventId) {
-    setActiveEventId((prev) => (prev === eventId ? "" : eventId));
-    if (reviewsByEvent[eventId]) return;
-    try {
-      const items = await getReviews(eventId);
-      setReviewsByEvent((prev) => ({ ...prev, [eventId]: items }));
-    } catch (_error) {
-      setReviewsByEvent((prev) => ({ ...prev, [eventId]: [] }));
-    }
-  }
-
   async function submitReview(eventId, eventEnd) {
     if (!token || new Date(eventEnd) > new Date()) return;
+    if (!reviewForm.body.trim() || reviewForm.body.trim().length < 2) {
+      showToast("Напишите короткий комментарий к оценке", "error");
+      return;
+    }
     try {
-      await upsertReview(token, { eventId, rating: Number(reviewForm.rating), body: reviewForm.body });
-      const items = await getReviews(eventId);
-      setReviewsByEvent((prev) => ({ ...prev, [eventId]: items }));
+      await upsertReview(token, {
+        eventId,
+        rating: Number(reviewForm.rating),
+        body: reviewForm.body.trim()
+      });
+      const [revData, updatedDetail] = await Promise.all([
+        getReviews(eventId),
+        getEventDetails(eventId, token)
+      ]);
+      setReviewsByEvent((prev) => ({ ...prev, [eventId]: revData }));
+      setEventDetails(updatedDetail);
       setReviewForm({ rating: 5, body: "" });
-      showToast("Отзыв сохранён", "success");
+      await loadEvents(eventsPage);
+      showToast("Отзыв опубликован", "success");
     } catch (error) {
       showToast(error.message, "error");
     }
@@ -710,17 +827,21 @@ export default function App() {
 
   async function showParticipants(eventId) {
     if (!token) return;
-    const items = await getParticipants(token, eventId);
-    setParticipantsByEvent((prev) => ({ ...prev, [eventId]: items }));
+    try {
+      const items = await getParticipants(token, eventId);
+      setParticipantsByEvent((prev) => ({ ...prev, [eventId]: items }));
+    } catch (error) {
+      showToast(error.message, "error");
+    }
   }
 
-  async function openEventPage(eventId) {
+  function openEventPage(eventId) {
     navigate(PAGES.EVENT, eventId);
   }
 
   async function onDeleteEvent(eventId) {
     if (!token) return;
-    if (!window.confirm("Удалить мероприятие?")) return;
+    if (!window.confirm("Удалить карточку мероприятия?")) return;
     try {
       await deleteEvent(token, eventId);
       await loadEvents(eventsPage);
@@ -742,7 +863,7 @@ export default function App() {
     if (!token || !reportModal.eventId) return;
     try {
       await reportEvent(token, reportModal.eventId, reason);
-      showToast("Жалоба отправлена. Админ увидит её в разделе «Модерация».", "success");
+      showToast("Обращение передано модераторам", "success");
       setReportModal({ open: false, eventId: "", title: "" });
     } catch (error) {
       showToast(error.message, "error");
@@ -754,18 +875,16 @@ export default function App() {
     setFilters({
       q: "",
       categoryId: "",
+      districtId: "",
       eventType: "",
       dateFrom: "",
-      dateTo: ""
+      dateTo: "",
+      archive: false
     });
   }
 
   return (
-    <div
-      className={`flex flex-col bg-slate-100 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100 ${
-        page === PAGES.FEED ? "h-screen overflow-hidden" : "min-h-screen"
-      }`}
-    >
+    <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900 transition-colors dark:bg-zinc-950 dark:text-zinc-100">
       <Toast toasts={toasts} />
       <AttendApplyModal
         open={attendModal.open}
@@ -779,6 +898,15 @@ export default function App() {
         onClose={() => setReportModal({ open: false, eventId: "", title: "" })}
         onSubmit={submitReport}
       />
+      <PhoneVerifyModal
+        open={phoneVerifyOpen}
+        token={token}
+        initialPhone={myProfile?.phone || user?.phone || ""}
+        onClose={() => setPhoneVerifyOpen(false)}
+        onVerified={handlePhoneVerified}
+        showToast={showToast}
+      />
+
       <AppHeader
         token={token}
         userRole={user?.role}
@@ -789,7 +917,12 @@ export default function App() {
             ? `${myProfile.first_name || ""} ${myProfile.last_name || ""}`.trim() || myProfile.display_name
             : user?.display_name || user?.login
         }
-        onNavigate={navigate}
+        onNavigate={(nextPage) => {
+          if (nextPage === PAGES.CREATE_EVENT && !editingEventId) {
+            resetEventForm();
+          }
+          navigate(nextPage);
+        }}
         showToast={showToast}
         theme={theme}
         onThemeChange={handleThemeChange}
@@ -799,22 +932,49 @@ export default function App() {
         className={`mx-auto flex w-full flex-1 flex-col ${
           page === PAGES.FEED
             ? "min-h-0 max-w-none px-0 py-0"
-            : "max-w-7xl px-4 py-6"
+            : "max-w-7xl px-4 py-6 sm:px-6"
         }`}
       >
         {(apiOffline || metaError) && (
-          <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200">
-            Сервер API недоступен. Запустите бэкенд: <code className="rounded bg-amber-100 px-1">npm run dev:server</code>
+          <div className="mx-auto mb-4 flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+            <span>Нет соединения с сервером каталога. Проверьте запуск API на порту 4000.</span>
+            <button
+              type="button"
+              className="font-medium underline"
+              onClick={() => {
+                reloadMeta();
+                loadEvents(eventsPage);
+              }}
+            >
+              Повторить попытку
+            </button>
           </div>
         )}
-        {page !== PAGES.FEED && (
-          <section className="breadcrumb-muted mb-4">
-            <button type="button" className="text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => navigate(PAGES.FEED)}>
-              Главная
-            </button>
-            <span className="mx-2">/</span>
-            <span className="breadcrumb-current">{PAGE_TITLES[page] || page}</span>
-          </section>
+
+        {page === PAGES.FEED && (
+          <FeedSection
+            filters={filters}
+            setFilters={setFilters}
+            meta={meta}
+            events={events}
+            loading={loading}
+            total={eventsTotal}
+            page={eventsPage}
+            totalPages={eventsTotalPages}
+            onPageChange={(nextPage) => setEventsPage(nextPage)}
+            onResetFilters={resetFilters}
+            favorites={favorites}
+            token={token}
+            user={user}
+            myEventIds={myEventIds}
+            registrationStatusMap={registrationStatusMap}
+            onToggleFavorite={toggleFavorite}
+            onAttendAction={handleAttendAction}
+            onOpenEvent={openEventPage}
+            onDeleteEvent={onDeleteEvent}
+            onReportEvent={openReportModal}
+            onOpenUser={openUserProfile}
+          />
         )}
 
         {page === PAGES.REGISTER && !token && (
@@ -834,9 +994,10 @@ export default function App() {
               onThemeChange={handleThemeChange}
               onEdit={() => navigate(PAGES.PROFILE_EDIT)}
               onLogout={logout}
+              onOpenPhoneVerify={() => setPhoneVerifyOpen(true)}
             />
           ) : (
-            <p className="rounded-lg bg-white p-4 text-sm text-slate-500 shadow dark:bg-slate-900 dark:text-slate-400">Загрузка профиля…</p>
+            <p className="text-sm text-muted">Загрузка профиля…</p>
           )
         )}
 
@@ -857,6 +1018,7 @@ export default function App() {
             theme={theme}
             onThemeChange={viewedProfile?.id === user?.id ? handleThemeChange : undefined}
             onEdit={viewedProfile?.id === user?.id ? () => navigate(PAGES.PROFILE_EDIT) : undefined}
+            onOpenPhoneVerify={viewedProfile?.id === user?.id ? () => setPhoneVerifyOpen(true) : undefined}
             onBack={() => navigate(PAGES.FEED)}
           />
         )}
@@ -872,7 +1034,7 @@ export default function App() {
             user={user}
             myEventIds={myEventIds}
             myEvents={myEvents}
-            reviewsByEvent={reviewsByEvent}
+            reviewsData={reviewsByEvent[eventDetails.id]}
             reviewForm={reviewForm}
             setReviewForm={setReviewForm}
             onBack={() => navigate(PAGES.FEED)}
@@ -880,11 +1042,25 @@ export default function App() {
             onToggleFavorite={toggleFavorite}
             onEdit={startEditEvent}
             onDelete={onDeleteEvent}
-            onOpenReviews={openReviews}
             onSubmitReview={submitReview}
             onReport={openReportModal}
             onOpenUser={openUserProfile}
           />
+        )}
+
+        {page === PAGES.EVENT && !eventDetails && eventNotFound && (
+          <div className="empty-state mx-auto my-8 max-w-lg space-y-3">
+            <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+              Мероприятие не найдено или было удалено
+            </p>
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              onClick={() => navigate(PAGES.FEED)}
+            >
+              Вернуться к афише
+            </button>
+          </div>
         )}
 
         {(page === PAGES.MY_EVENTS || page === PAGES.ATTENDING) && token && (
@@ -901,6 +1077,10 @@ export default function App() {
             onOpen={openEventPage}
             onDelete={onDeleteEvent}
             onOpenUser={openUserProfile}
+            onCreateEvent={() => {
+              resetEventForm();
+              navigate(PAGES.CREATE_EVENT);
+            }}
           />
         )}
 
@@ -921,8 +1101,12 @@ export default function App() {
           />
         )}
 
-        {page === PAGES.MODERATION && user?.role === "ADMIN" && (
+        {page === PAGES.MODERATION && isStaffRole(user?.role) && (
           <ModerationPanel
+            token={token}
+            userRole={user?.role}
+            currentUserId={user?.id}
+            meta={meta}
             stats={adminStats}
             queue={queue}
             reports={eventReports}
@@ -932,6 +1116,8 @@ export default function App() {
             setModerationComments={setModerationComments}
             onApplyModeration={applyModeration}
             onOpenEvent={openEventPage}
+            onCategoriesChanged={reloadMeta}
+            showToast={showToast}
           />
         )}
 
@@ -945,52 +1131,20 @@ export default function App() {
             eventSubmitError={eventSubmitError}
             eventSubmitMessage={eventSubmitMessage}
             organizerPreview={organizerPreview}
+            isPhoneVerified={isPhoneVerified}
             userRole={user?.role}
-            onEditProfile={() => navigate(PAGES.PROFILE)}
+            onEditProfile={() => navigate(PAGES.PROFILE_EDIT)}
+            onOpenPhoneVerify={() => setPhoneVerifyOpen(true)}
             onBack={() => navigate(PAGES.FEED)}
             onSubmit={submitEvent}
             onReset={resetEventForm}
             onImageFileChange={handleImageFileChange}
-          />
-        )}
-
-        {page === PAGES.CREATE_EVENT && !token && (
-          <p className="rounded-lg bg-white p-4 text-sm text-slate-600 shadow">
-            Войдите в аккаунт, чтобы создавать мероприятия.{" "}
-            <button type="button" className="text-indigo-600 underline" onClick={() => navigate(PAGES.LOGIN)}>
-              Войти
-            </button>
-          </p>
-        )}
-
-        {page === PAGES.FEED && (
-          <FeedSection
-            filters={filters}
-            setFilters={setFilters}
-            meta={meta}
-            events={events}
-            loading={loading}
-            total={eventsTotal}
-            page={eventsPage}
-            totalPages={eventsTotalPages}
-            onPageChange={setEventsPage}
-            onResetFilters={resetFilters}
-            favorites={favorites}
-            token={token}
-            user={user}
-            myEventIds={myEventIds}
-            registrationStatusMap={registrationStatusMap}
-            onToggleFavorite={toggleFavorite}
-            onAttendAction={handleAttendAction}
-            onOpenEvent={openEventPage}
-            onDeleteEvent={onDeleteEvent}
-            onReportEvent={openReportModal}
-            onOpenUser={openUserProfile}
+            showToast={showToast}
           />
         )}
       </main>
 
-      <AppFooter compact={page === PAGES.FEED} />
+      <AppFooter />
     </div>
   );
 }

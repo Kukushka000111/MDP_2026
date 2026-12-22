@@ -1,4 +1,5 @@
 import EventFeedCard from "./EventFeedCard";
+import { isStaffRole } from "../utils";
 
 export default function FavoritesSection({
   events,
@@ -15,21 +16,23 @@ export default function FavoritesSection({
   onOpenUser
 }) {
   return (
-    <section className="mb-8 space-y-6">
-      <div>
-        <h2 className="section-heading text-2xl sm:text-3xl">Избранное</h2>
-        <p className="mt-1 text-sm text-slate-500">Сохранённые мероприятия — как в ленте</p>
+    <section className="mb-8 space-y-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <h1 className="section-heading text-2xl">Избранное</h1>
+        {events.length > 0 && (
+          <span className="text-xs tabular-nums text-muted">Сохранено: {events.length}</span>
+        )}
       </div>
 
       {events.length > 0 ? (
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {events.map((item) => (
             <EventFeedCard
               key={item.id}
               event={item}
               registrationStatus={registrationStatusMap.get(item.id)}
               isFavorite={favorites.includes(item.id)}
-              canDelete={user?.role === "ADMIN" || myEventIds.has(item.id)}
+              canDelete={isStaffRole(user?.role) || myEventIds.has(item.id)}
               token={token}
               user={user}
               onToggleFavorite={onToggleFavorite}
@@ -43,7 +46,7 @@ export default function FavoritesSection({
         </div>
       ) : (
         <p className="empty-state">
-          Избранное пусто. Нажмите ★ на карточке в ленте.
+          Список избранного пуст. Отмечайте интересные карточки значком сердца в афише.
         </p>
       )}
     </section>

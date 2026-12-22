@@ -3,7 +3,6 @@ export const TOKEN_KEY = "cultural-navigator:token";
 export const THEME_KEY = "cultural-navigator:theme";
 export const PAGE_SIZE = 10;
 
-/** Центр карты — Кострома */
 export const MAP_CENTER = [57.7679, 40.9269];
 export const MAP_DEFAULT_ZOOM = 12;
 
@@ -23,16 +22,16 @@ export const PAGES = {
 };
 
 export const PAGE_TITLES = {
-  feed: "Лента",
+  feed: "Афиша",
   event: "Мероприятие",
   login: "Вход",
   register: "Регистрация",
   moderation: "Модерация",
-  profile: "Мой профиль",
-  "profile-edit": "Редактирование",
-  user: "Профиль",
-  "my-events": "Моё",
-  attending: "Моё",
+  profile: "Профиль",
+  "profile-edit": "Настройки профиля",
+  user: "Организатор",
+  "my-events": "Мои заявки",
+  attending: "Мои записи",
   favorites: "Избранное",
-  "create-event": "Создать мероприятие"
+  "create-event": "Предложить событие"
 };

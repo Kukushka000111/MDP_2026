@@ -1,14 +1,7 @@
 import MyEventsSection from "./MyEventsSection";
 import { registrationStatusClass, registrationStatusLabel } from "../utils";
 
-const tabClass = (active) =>
-  `rounded-2xl px-4 py-2 text-sm font-semibold transition ${
-    active
-      ? "bg-indigo-600 text-white shadow-sm hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-400"
-      : "tab-inactive"
-  }`;
-
-function AttendingCard({ item, onOpen }) {
+function AttendingRow({ item, onOpen }) {
   const dateStr = new Date(item.starts_at).toLocaleString("ru-RU", {
     day: "numeric",
     month: "long",
@@ -27,29 +20,24 @@ function AttendingCard({ item, onOpen }) {
           onOpen(item.id);
         }
       }}
-      className="list-row-card flex cursor-pointer items-center gap-4 p-4 hover:border-indigo-200 dark:hover:border-indigo-700"
+      className="card-surface flex cursor-pointer items-center justify-between gap-4 p-4 transition-colors hover:border-zinc-300 dark:hover:border-zinc-700"
     >
-      {item.image_url ? (
-        <img
-          src={item.image_url}
-          alt=""
-          className="h-16 w-16 shrink-0 rounded-2xl object-cover"
-        />
-      ) : (
-        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-50 to-slate-100 text-lg font-bold text-slate-900 dark:from-indigo-950 dark:to-slate-800 dark:text-indigo-200">
-          {(item.title || "?").charAt(0)}
-        </div>
-      )}
       <div className="min-w-0 flex-1">
-        <h3 className="truncate font-bold text-slate-900 dark:text-slate-100">{item.title}</h3>
-        <p className="mt-0.5 text-sm text-muted">{dateStr}</p>
+        <h3 className="truncate text-base font-semibold text-zinc-900 dark:text-zinc-100">
+          {item.title}
+        </h3>
+        <p className="mt-0.5 text-xs tabular-nums text-muted">
+          {dateStr}
+          {item.district_name ? ` · ${item.district_name} р-н` : ""}
+          {item.category_name ? ` · ${item.category_name}` : ""}
+        </p>
         {item.registration_message && (
-          <p className="mt-1 truncate text-xs text-muted">«{item.registration_message}»</p>
+          <p className="mt-1 truncate text-xs text-zinc-600 dark:text-zinc-400">
+            Комментарий: {item.registration_message}
+          </p>
         )}
       </div>
-      <span
-        className={`shrink-0 px-3 py-1 text-xs font-bold ${registrationStatusClass(item.registration_status)}`}
-      >
+      <span className={`shrink-0 px-2.5 py-0.5 text-xs font-medium ${registrationStatusClass(item.registration_status)}`}>
         {registrationStatusLabel(item.registration_status)}
       </span>
     </article>
@@ -68,32 +56,43 @@ export default function MyActivitySection({
   onEdit,
   onOpen,
   onDelete,
-  onOpenUser
+  onOpenUser,
+  onCreateEvent
 }) {
   return (
-    <section className="mb-8 space-y-6">
-      <div>
-        <h2 className="section-heading text-2xl sm:text-3xl">Моё</h2>
-        <p className="mt-1 text-sm text-muted">Заявки на события и мероприятия, которые вы организуете</p>
-      </div>
-
-      <div className="tab-bar">
-        <button type="button" className={tabClass(activeTab === "attending")} onClick={() => onTabChange("attending")}>
-          Я иду
-        </button>
-        <button type="button" className={tabClass(activeTab === "organizing")} onClick={() => onTabChange("organizing")}>
-          Я организую
-        </button>
+    <section className="mb-8 space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="section-heading text-2xl">Мои заявки и записи</h1>
+        <div className="tab-bar" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "organizing"}
+            className={`tab-btn ${activeTab === "organizing" ? "tab-btn-active" : "tab-btn-inactive"}`}
+            onClick={() => onTabChange("organizing")}
+          >
+            Мои события ({myEvents.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "attending"}
+            className={`tab-btn ${activeTab === "attending" ? "tab-btn-active" : "tab-btn-inactive"}`}
+            onClick={() => onTabChange("attending")}
+          >
+            Мои записи ({myAttending.length})
+          </button>
+        </div>
       </div>
 
       {activeTab === "attending" ? (
         <div className="space-y-3">
           {myAttending.map((item) => (
-            <AttendingCard key={item.id} item={item} onOpen={onOpen} />
+            <AttendingRow key={item.id} item={item} onOpen={onOpen} />
           ))}
           {myAttending.length === 0 && (
             <p className="empty-state">
-              Вы ещё не записывались на мероприятия. Откройте ленту и выберите событие.
+              У вас пока нет записей на участие. Выберите подходящее событие в городской афише.
             </p>
           )}
         </div>
@@ -108,6 +107,7 @@ export default function MyActivitySection({
           onOpen={onOpen}
           onDelete={onDelete}
           onOpenUser={onOpenUser}
+          onCreateEvent={onCreateEvent}
         />
       )}
     </section>

@@ -22,37 +22,42 @@ export default function AttendApplyModal({ open, eventTitle, onClose, onSubmit }
   }
 
   return (
-    <ModalOverlay open={open} onClose={onClose}>
-      <div className="mx-auto w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900 dark:shadow-slate-950/50">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Заявка на участие</h3>
-        {eventTitle && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{eventTitle}</p>}
-        <p className="mt-2 text-sm text-muted">
-          Организатор рассмотрит заявку. Можно коротко написать, почему хотите прийти.
-        </p>
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+    <ModalOverlay open={open} onClose={onClose} labelledBy="attend-dialog-title">
+      <h2 id="attend-dialog-title" className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+        Запись на мероприятие
+      </h2>
+      {eventTitle && <p className="mt-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">{eventTitle}</p>}
+
+      <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+        <div>
+          <label htmlFor="attend-message" className="form-label mb-1 block">
+            Комментарий для организатора (необязательно)
+          </label>
           <textarea
-            className="input-field text-sm"
-            rows={4}
+            id="attend-message"
+            name="message"
+            className="input-field"
+            rows={3}
             maxLength={500}
-            placeholder="Сообщение организатору (необязательно)"
+            placeholder="Например: приду вдвоём или уточню наличие инвентаря"
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             autoFocus
           />
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary px-5 py-2.5 text-sm" onClick={onClose}>
-              Отмена
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-primary px-5 py-2.5 text-sm disabled:opacity-50"
-            >
-              {submitting ? "Отправка…" : "Отправить заявку"}
-            </button>
-          </div>
-        </form>
-      </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" className="btn-secondary text-xs" onClick={onClose}>
+            Отмена
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary text-xs"
+          >
+            {submitting ? "Отправка…" : "Отправить заявку"}
+          </button>
+        </div>
+      </form>
     </ModalOverlay>
   );
 }

@@ -1,119 +1,88 @@
-const NAME_PART_REGEX = /^[A-Za-zА-Яа-яЁё\-]+$/;
+const NAME_PART_REGEX = /^[\p{L}\-]+$/u;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const LOGIN_REGEX = /^[A-Za-z0-9_.-]+$/;
 
 export function validatePersonName(value, label) {
-  const trimmed = value.trim().replace(/\s+/g, " ");
-  if (trimmed.length < 2 || trimmed.length > 40) {
-    return `${label}: от 2 до 40 символов`;
+  const trimmed = String(value || "").trim().replace(/\s+/g, " ");
+  if (trimmed.length < 2 || trimmed.length > 60) {
+    return `${label}: от 2 до 60 символов`;
   }
   const parts = trimmed.split(" ");
-  if (parts.length > 2) {
-    return `${label}: не более двух слов (например, имя и отчество)`;
+  if (parts.length > 4) {
+    return `${label}: укажите имя и фамилию`;
   }
   for (const part of parts) {
     if (part.length < 2) {
-      return `${label}: каждая часть — не короче 2 символов`;
+      return `${label}: каждое слово не короче 2 символов`;
     }
     if (!NAME_PART_REGEX.test(part)) {
-      return `${label}: только буквы и дефис`;
+      return `${label}: допускаются только буквы и дефис`;
     }
     if (part.includes("--")) {
-      return `${label}: недопустим двойной дефис`;
+      return `${label}: двойной дефис недопустим`;
     }
+  }
+  return "";
+}
+
+export function validatePhoneInput(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (digits.length < 10 || digits.length > 15) {
+    return "Введите номер телефона в формате +7 910 954-12-30";
   }
   return "";
 }
 
 export function getPasswordChecks(password) {
   return [
-    { id: "len", label: "Не менее 8 символов", ok: password.length >= 8 },
-    { id: "lower", label: "Строчная буква", ok: /[a-zа-яё]/.test(password) },
-    { id: "upper", label: "Прописная буква", ok: /[A-ZА-ЯЁ]/.test(password) },
-    { id: "digit", label: "Цифра", ok: /\d/.test(password) },
-    { id: "special", label: "Спецсимвол", ok: /[^A-Za-zА-Яа-яЁё0-9]/.test(password) }
+    { id: "len", label: "Минимум 8 символов", ok: password.length >= 8 },
+    { id: "letter", label: "Буквы", ok: /[a-zа-яё]/i.test(password) },
+    { id: "digit", label: "Хотя бы одна цифра", ok: /\d/.test(password) }
   ];
 }
 
 export function validatePassword(password) {
   const failed = getPasswordChecks(password).find((item) => !item.ok);
   if (!failed) return "";
-  if (failed.id === "len") return "Пароль не менее 8 символов";
-  if (failed.id === "lower") return "Нужны строчные буквы";
-  if (failed.id === "upper") return "Нужны прописные буквы";
-  if (failed.id === "digit") return "Нужны цифры";
-  return "Нужен спецсимвол";
-}
-
-export function validateLogin(login) {
-  const trimmed = login.trim();
-  if (trimmed.length < 6) return "Логин не менее 6 символов";
-  if (!LOGIN_REGEX.test(trimmed)) return "Логин: латиница, цифры, ._-";
-  return "";
+  if (failed.id === "len") return "Пароль должен быть не короче 8 символов";
+  if (failed.id === "letter") return "Добавьте в пароль буквы";
+  return "Добавьте в пароль хотя бы одну цифру";
 }
 
 export function validateRegisterForm(form, availability = {}) {
   const errors = {};
 
-  const first = validatePersonName(form.firstName, "Имя");
-  if (first) errors.firstName = first;
-
-  const last = validatePersonName(form.lastName, "Фамилия");
-  if (last) errors.lastName = last;
-
-  if (!form.email.trim()) {
-    errors.email = "Укажите email";
-  } else if (!EMAIL_REGEX.test(form.email.trim())) {
-    errors.email = "Некорректный email";
-  } else if (availability.email === false) {
-    errors.email = "Этот email уже занят";
-  } else if (availability.email == null && EMAIL_REGEX.test(form.email.trim())) {
-    errors.email = "Дождитесь проверки email";
+  const fullName = form.fullName?.trim().replace(/\s+/g, " ") || "";
+  if (!fullName || fullName.split(" ").length < 2) {
+    errors.fullName = "Укажите имя и фамилию";
+  } else {
+    const nameErr = validatePersonName(fullName, "Имя и фамилия");
+    if (nameErr) errors.fullName = nameErr;
   }
 
-  const loginErr = validateLogin(form.login);
-  if (loginErr) errors.login = loginErr;
-  else if (availability.login === false) {
-    errors.login = "Этот логин уже занят";
-  } else if (availability.login == null && form.login.trim().length >= 6) {
-    errors.login = "Дождитесь проверки логина";
+  if (!form.email.trim()) {
+    errors.email = "Укажите электронную почту";
+  } else if (!EMAIL_REGEX.test(form.email.trim())) {
+    errors.email = "Проверьте формат электронной почты";
+  } else if (availability.email === false) {
+    errors.email = "Пользователь с таким email уже зарегистрирован";
+  }
+
+  const phoneErr = validatePhoneInput(form.phone);
+  if (phoneErr) {
+    errors.phone = phoneErr;
+  } else if (availability.phone === false) {
+    errors.phone = "Этот номер уже подтверждён в другом аккаунте";
   }
 
   const passErr = validatePassword(form.password);
   if (passErr) errors.password = passErr;
-
-  if (!form.passwordConfirm) {
-    errors.passwordConfirm = "Подтвердите пароль";
-  } else if (form.password !== form.passwordConfirm) {
-    errors.passwordConfirm = "Пароли не совпадают";
-  }
-
-  if (!form.acceptRules) {
-    errors.acceptRules = "Примите правила сервиса";
-  }
-
-  if (!form.ageStatus) {
-    errors.ageStatus = "Укажите возраст";
-  } else if (form.ageStatus === "minor") {
-    errors.ageStatus = "Регистрация доступна с 18 лет";
-  }
-
-  if (!form.gender) {
-    errors.gender = "Укажите пол";
-  }
-
-  if (!form.captchaAnswer?.toString().trim()) {
-    errors.captchaAnswer = "Решите пример";
-  }
 
   return errors;
 }
 
 export function validateLoginForm(form) {
   const errors = {};
-  if (!form.login.trim()) errors.login = "Введите логин";
-  const loginErr = validateLogin(form.login);
-  if (!errors.login && loginErr) errors.login = loginErr;
+  if (!form.login.trim()) errors.login = "Введите email, телефон или логин";
   if (!form.password) errors.password = "Введите пароль";
   return errors;
 }

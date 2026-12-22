@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { login } from "../api";
 import { PAGES } from "../constants";
-import PasswordInput from "./PasswordInput";
 import { fieldErrorClass } from "../utils";
 import { validateLoginForm } from "../validation/userValidation";
+import PasswordInput from "./PasswordInput";
 
 export default function LoginPage({ onSuccess, onNavigate, showToast }) {
   const [form, setForm] = useState({ login: "", password: "" });
@@ -27,57 +27,83 @@ export default function LoginPage({ onSuccess, onNavigate, showToast }) {
       });
       onSuccess(result);
     } catch (error) {
-      const message = error.message || "Ошибка входа";
-      if (message.includes("логин") || message.includes("парол")) {
-        setErrors({ login: message.includes("логин") ? message : "", password: message });
-      }
+      const message = error.message || "Не удалось войти";
+      setErrors({ password: message });
       showToast(message, "error");
     } finally {
       setSubmitting(false);
     }
   }
 
-  const inputCls = (field) =>
-    `input-field ${fieldErrorClass(Boolean(errors[field]))}`;
-
   return (
-    <section className="card-surface mx-auto mb-6 max-w-md p-8">
-      <h2 className="section-heading mb-6 text-2xl">Вход</h2>
+    <section className="card-surface mx-auto my-6 w-full max-w-md p-6 sm:p-7">
+      <h1 className="section-heading mb-5 text-xl">Вход в аккаунт</h1>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <div>
-          <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Логин</label>
+          <label htmlFor="login-identifier" className="form-label mb-1 block">
+            Email, телефон или логин
+          </label>
           <input
-            className={inputCls("login")}
+            id="login-identifier"
+            name="login"
+            type="text"
+            required
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
+            aria-invalid={errors.login ? "true" : undefined}
+            className={`input-field ${fieldErrorClass(Boolean(errors.login))}`}
+            placeholder="name@mail.ru или +7 910 954-12-30"
             value={form.login}
-            onChange={(e) => setForm((p) => ({ ...p, login: e.target.value }))}
+            onChange={(e) => {
+              const val = e.target.value;
+              setForm((p) => ({ ...p, login: val }));
+              if (errors.login) setErrors((p) => ({ ...p, login: "" }));
+            }}
           />
           {errors.login && <p className="mt-1 text-xs text-rose-600">{errors.login}</p>}
         </div>
+
         <div>
-          <label className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300">Пароль</label>
+          <label htmlFor="login-password" className="form-label mb-1 block">
+            Пароль
+          </label>
           <PasswordInput
-            className="text-slate-900"
+            id="login-password"
+            name="password"
+            required
             hasError={Boolean(errors.password)}
             value={form.password}
-            onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+            onChange={(e) => {
+              const val = e.target.value;
+              setForm((p) => ({ ...p, password: val }));
+              if (errors.password) setErrors((p) => ({ ...p, password: "" }));
+            }}
             autoComplete="current-password"
           />
           {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
         </div>
+
         <button
           type="submit"
           disabled={submitting}
-          className="btn-primary w-full disabled:opacity-50"
+          className="btn-primary w-full py-2.5"
         >
-          {submitting ? "Вход..." : "Войти"}
+          {submitting ? "Вход…" : "Войти"}
         </button>
       </form>
 
-      <p className="mt-4 text-center text-sm text-slate-600 dark:text-slate-400">
-        Нет аккаунта?{" "}
-        <button type="button" className="font-semibold text-indigo-600 underline hover:text-indigo-700" onClick={() => onNavigate(PAGES.REGISTER)}>
-          Регистрация
+      <p className="mt-5 text-center text-sm text-muted">
+        Ещё нет аккаунта?{" "}
+        <button
+          type="button"
+          className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+          onClick={() => onNavigate(PAGES.REGISTER)}
+        >
+          Зарегистрироваться
         </button>
       </p>
     </section>

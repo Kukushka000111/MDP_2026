@@ -16,44 +16,50 @@ export default function ReportEventModal({ open, eventTitle, onClose, onSubmit }
       await onSubmit(reason.trim());
       onClose();
     } catch {
-      // ошибка показана в App через toast
+      return;
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <ModalOverlay open={open} onClose={onClose}>
-      <div className="mx-auto w-full max-w-md rounded-xl bg-white p-5 shadow-xl dark:bg-slate-900 dark:shadow-slate-950/50">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Пожаловаться на мероприятие</h3>
-        {eventTitle && <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">{eventTitle}</p>}
-        <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-          Опишите, что не так. Жалобу увидят модераторы.
-        </p>
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+    <ModalOverlay open={open} onClose={onClose} labelledBy="report-dialog-title">
+      <h2 id="report-dialog-title" className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+        Обращение модераторам
+      </h2>
+      {eventTitle && <p className="mt-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">{eventTitle}</p>}
+
+      <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+        <div>
+          <label htmlFor="report-reason" className="form-label mb-1 block">
+            Что нарушено в карточке
+          </label>
           <textarea
-            className="input-field text-sm"
-            rows={4}
+            id="report-reason"
+            name="reason"
+            className="input-field"
+            rows={3}
             maxLength={1000}
-            placeholder="Причина жалобы (необязательно)"
+            required
+            placeholder="Укажите неточность в адресе, рекламу или нарушение правил"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             autoFocus
           />
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary px-5 py-2.5 text-sm" onClick={onClose}>
-              Отмена
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-primary px-5 py-2.5 text-sm disabled:opacity-50"
-            >
-              {submitting ? "Отправка…" : "Отправить жалобу"}
-            </button>
-          </div>
-        </form>
-      </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" className="btn-secondary text-xs" onClick={onClose}>
+            Отмена
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary text-xs"
+          >
+            {submitting ? "Отправка…" : "Отправить"}
+          </button>
+        </div>
+      </form>
     </ModalOverlay>
   );
 }

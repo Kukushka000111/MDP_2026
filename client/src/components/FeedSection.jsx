@@ -1,83 +1,36 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
 import { MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
+import { getEventSuggestions } from "../api";
 import { MAP_CENTER, MAP_DEFAULT_ZOOM } from "../constants";
+import { canViewEventLocation, getQuickDateRange, isStaffRole } from "../utils";
+import CustomSelect from "./CustomSelect";
 import EventFeedCard from "./EventFeedCard";
-import { canViewEventLocation } from "../utils";
+import { IconClose, IconSearch, IconSliders } from "./Icons";
 
-function countActiveFilters(filters) {
-  return [filters.categoryId, filters.eventType, filters.dateFrom, filters.dateTo].filter(Boolean).length;
-}
+const OFFICIAL_PIN = L.divIcon({
+  className: "map-pin-icon",
+  html: '<span class="map-pin-dot map-pin-dot--official"><span class="map-pin-inner"></span></span>',
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
+  popupAnchor: [0, -12]
+});
 
-function FilterFields({ filters, setFilters, meta, className = "" }) {
+const COMMUNITY_PIN = L.divIcon({
+  className: "map-pin-icon",
+  html: '<span class="map-pin-dot map-pin-dot--community"><span class="map-pin-inner"></span></span>',
+  iconSize: [26, 26],
+  iconAnchor: [13, 13],
+  popupAnchor: [0, -12]
+});
+
+function FeedMap({ mapEvents, totalShown, onOpenEvent, className = "" }) {
   return (
-    <>
-      <div className={`filter-field min-w-0 flex-[1.2] ${className}`}>
-        <span className="filter-label">Поиск</span>
-        <input
-          className="filter-input"
-          placeholder="Название мероприятия"
-          value={filters.q}
-          onChange={(event) => setFilters((prev) => ({ ...prev, q: event.target.value }))}
-        />
-      </div>
-      <div className={`filter-field min-w-[100px] ${className}`}>
-        <span className="filter-label">Категория</span>
-        <select
-          className="filter-select"
-          value={filters.categoryId}
-          onChange={(event) => setFilters((prev) => ({ ...prev, categoryId: event.target.value }))}
-        >
-          <option value="">Все</option>
-          {(meta?.categories || []).map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className={`filter-field min-w-[96px] ${className}`}>
-        <span className="filter-label">Источник</span>
-        <select
-          className="filter-select"
-          value={filters.eventType}
-          onChange={(event) => setFilters((prev) => ({ ...prev, eventType: event.target.value }))}
-        >
-          <option value="">Все</option>
-          <option value="OFFICIAL">Официальные</option>
-          <option value="COMMUNITY">От жителей</option>
-        </select>
-      </div>
-      <div className={`filter-field min-w-[96px] ${className}`}>
-        <span className="filter-label">С даты</span>
-        <input
-          type="date"
-          className="filter-input"
-          aria-label="Дата с"
-          value={filters.dateFrom}
-          onChange={(event) => setFilters((prev) => ({ ...prev, dateFrom: event.target.value }))}
-        />
-      </div>
-      <div className={`filter-field min-w-[96px] ${className}`}>
-        <span className="filter-label">По дату</span>
-        <input
-          type="date"
-          className="filter-input"
-          aria-label="Дата по"
-          value={filters.dateTo}
-          onChange={(event) => setFilters((prev) => ({ ...prev, dateTo: event.target.value }))}
-        />
-      </div>
-    </>
-  );
-}
-
-function FeedMap({ mapEvents, events, onOpenEvent, className = "" }) {
-  return (
-    <div className={`relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-sm ${className}`}>
+    <div className={`relative overflow-hidden rounded-xl border border-zinc-200 bg-zinc-100 shadow-sm dark:border-zinc-800 dark:bg-zinc-900 ${className}`}>
       <MapContainer
         center={MAP_CENTER}
         zoom={MAP_DEFAULT_ZOOM}
-        className="z-0 h-full w-full min-h-[12rem]"
+        className="z-0 h-full w-full min-h-[24rem]"
         style={{ height: "100%", width: "100%" }}
       >
         <TileLayer
@@ -85,26 +38,62 @@ function FeedMap({ mapEvents, events, onOpenEvent, className = "" }) {
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
         {mapEvents.map((event) => (
-          <Marker key={event.id} position={[Number(event.latitude), Number(event.longitude)]}>
+          <Marker
+            key={event.id}
+            position={[Number(event.latitude), Number(event.longitude)]}
+            icon={event.event_type === "OFFICIAL" ? OFFICIAL_PIN : COMMUNITY_PIN}
+          >
             <Popup>
-              <strong className="text-slate-900">{event.title}</strong>
-              <br />
-              <span className="text-xs text-slate-600">{event.address}</span>
-              <br />
-              <button
-                type="button"
-                className="mt-2 text-xs font-bold text-indigo-600 underline"
-                onClick={() => onOpenEvent(event.id)}
-              >
-                Открыть
-              </button>
+              <div className="w-[210px] space-y-1.5 text-xs">
+                {event.image_url && (
+                  <img
+                    src={event.image_url}
+                    alt=""
+                    className="h-24 w-full rounded-md object-cover"
+                  />
+                )}
+                <p className="font-medium text-zinc-500">
+                  {event.event_type === "OFFICIAL" ? "Официальная афиша" : "От жителей"}
+                  {event.district_name ? ` · ${event.district_name}` : ""}
+                </p>
+                <p className="text-sm font-semibold leading-snug text-zinc-900">{event.title}</p>
+                <p className="tabular-nums text-zinc-600">
+                  {new Date(event.starts_at).toLocaleString("ru-RU", {
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit"
+                  })}
+                </p>
+                <p className="text-zinc-600">{event.address}</p>
+                <button
+                  type="button"
+                  className="mt-1 inline-block font-semibold text-blue-700 hover:underline"
+                  onClick={() => onOpenEvent(event.id)}
+                >
+                  Открыть карточку
+                </button>
+              </div>
             </Popup>
           </Marker>
         ))}
       </MapContainer>
-      <p className="pointer-events-none absolute bottom-0 left-0 right-0 bg-gradient-to-t from-white/95 to-transparent px-3 pb-2 pt-4 text-xs text-slate-600">
-        На карте: {mapEvents.length} из {events.length}
-      </p>
+
+      <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200/90 bg-white/95 px-3 py-1.5 text-xs text-zinc-700 shadow-sm backdrop-blur-sm dark:border-zinc-700 dark:bg-zinc-900/95 dark:text-zinc-300">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <span className="h-2.5 w-2.5 rounded-full bg-blue-700" />
+            Официальные
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <span className="h-2.5 w-2.5 rounded-full bg-amber-600" />
+            От жителей
+          </span>
+        </div>
+        <span className="tabular-nums text-zinc-500 dark:text-zinc-400">
+          На карте: {mapEvents.length} из {totalShown}
+        </span>
+      </div>
     </div>
   );
 }
@@ -132,254 +121,530 @@ export default function FeedSection({
   onReportEvent,
   onOpenUser
 }) {
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [mobileView, setMobileView] = useState("list");
-  const activeFilterCount = useMemo(() => countActiveFilters(filters), [filters]);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [viewMode, setViewMode] = useState("split");
+  const [suggestions, setSuggestions] = useState([]);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const searchBoxRef = useRef(null);
+
+  const districtOptions = useMemo(
+    () => [
+      { value: "", label: "Все районы" },
+      ...(meta?.districts || []).map((item) => ({ value: item.id, label: item.name }))
+    ],
+    [meta?.districts]
+  );
+
+  const categoryOptions = useMemo(
+    () => [
+      { value: "", label: "Все категории" },
+      ...(meta?.categories || []).map((item) => ({ value: item.id, label: item.name }))
+    ],
+    [meta?.categories]
+  );
+
+  useEffect(() => {
+    const q = filters.q.trim();
+    if (q.length < 2) {
+      setSuggestions([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const items = await getEventSuggestions(q);
+      if (!cancelled) setSuggestions(items);
+    }, 220);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [filters.q]);
+
+  useEffect(() => {
+    function handleOutside(event) {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(event.target)) {
+        setSuggestOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const activeTags = useMemo(() => {
+    const tags = [];
+    if (filters.districtId) {
+      const d = (meta?.districts || []).find((item) => item.id === filters.districtId);
+      if (d) tags.push({ key: "districtId", label: `Район: ${d.name}`, clear: () => setFilters((p) => ({ ...p, districtId: "" })) });
+    }
+    if (filters.categoryId) {
+      const c = (meta?.categories || []).find((item) => item.id === filters.categoryId);
+      if (c) tags.push({ key: "categoryId", label: c.name, clear: () => setFilters((p) => ({ ...p, categoryId: "" })) });
+    }
+    if (filters.eventType) {
+      tags.push({
+        key: "eventType",
+        label: filters.eventType === "OFFICIAL" ? "Официальная афиша" : "События от жителей",
+        clear: () => setFilters((p) => ({ ...p, eventType: "" }))
+      });
+    }
+    if (filters.dateFrom || filters.dateTo) {
+      const text =
+        filters.dateFrom && filters.dateTo && filters.dateFrom === filters.dateTo
+          ? `Дата: ${filters.dateFrom}`
+          : `Период: ${filters.dateFrom || "..."} / ${filters.dateTo || "..."}`;
+      tags.push({
+        key: "dates",
+        label: text,
+        clear: () => setFilters((p) => ({ ...p, dateFrom: "", dateTo: "" }))
+      });
+    }
+    if (filters.archive) {
+      tags.push({
+        key: "archive",
+        label: "Архив прошедших",
+        clear: () => setFilters((p) => ({ ...p, archive: false }))
+      });
+    }
+    return tags;
+  }, [filters, meta, setFilters]);
 
   const mapEvents = events.filter((event) => {
     const canView = canViewEventLocation({
       event,
       registrationStatus: registrationStatusMap.get(event.id),
       isOrganizer: event.created_by === user?.id || myEventIds.has(event.id),
-      isAdmin: user?.role === "ADMIN"
+      isAdmin: isStaffRole(user?.role)
     });
     return (
       canView
+      && event.latitude != null
+      && event.longitude != null
       && Number.isFinite(Number(event.latitude))
       && Number.isFinite(Number(event.longitude))
     );
   });
 
-  const resultsLine = (
-    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
-      Найдено: <span className="font-bold">{total}</span>
-      {totalPages > 1 && (
-        <span className="text-slate-400">
-          {" "}
-          · {page} / {totalPages}
-        </span>
-      )}
-    </p>
-  );
+  function applyQuickPreset(preset) {
+    if (preset === "archive") {
+      setFilters((prev) => ({ ...prev, archive: true, dateFrom: "", dateTo: "" }));
+      return;
+    }
+    if (preset === "upcoming") {
+      setFilters((prev) => ({ ...prev, archive: false, dateFrom: "", dateTo: "" }));
+      return;
+    }
+    const range = getQuickDateRange(preset);
+    setFilters((prev) => ({ ...prev, archive: false, ...range }));
+  }
+
+  const todayRange = getQuickDateRange("today");
+  const weekendRange = getQuickDateRange("weekend");
+  const isTodayActive = !filters.archive && filters.dateFrom === todayRange.dateFrom && filters.dateTo === todayRange.dateTo && Boolean(todayRange.dateFrom);
+  const isWeekendActive = !filters.archive && filters.dateFrom === weekendRange.dateFrom && filters.dateTo === weekendRange.dateTo && Boolean(weekendRange.dateFrom);
+  const isUpcomingAll = !filters.archive && !filters.dateFrom && !filters.dateTo;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-3 sm:px-4 md:px-5">
-      <section className="shrink-0 border-b border-slate-100 bg-gradient-to-b from-white to-slate-50/60 py-2 dark:border-slate-800 dark:from-slate-900 dark:to-slate-900/80 lg:py-4">
-        {/* Мобильная панель: поиск + кнопка фильтров */}
-        <div className="mx-auto w-full max-w-5xl lg:hidden">
-          <div className="flex items-center gap-2">
-            <label className="flex min-w-0 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm focus-within:border-indigo-300 focus-within:ring-2 focus-within:ring-indigo-100 dark:border-slate-600 dark:bg-slate-800 dark:focus-within:border-indigo-500 dark:focus-within:ring-indigo-900/50">
-              <span className="sr-only">Поиск</span>
-              <svg className="h-4 w-4 shrink-0 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
-              <input
-                className="min-w-0 flex-1 border-none bg-transparent p-0 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-0 dark:text-slate-100 dark:placeholder:text-slate-500"
-                placeholder="Поиск событий…"
-                value={filters.q}
-                onChange={(event) => setFilters((prev) => ({ ...prev, q: event.target.value }))}
+    <div className="flex flex-1 flex-col">
+      <search className="border-b border-zinc-200 bg-white px-3 py-4 sm:px-6 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mx-auto max-w-[1560px] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl dark:text-zinc-100">
+                Афиша Костромы
+              </h1>
+            </div>
+            <span className="text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
+              {filters.archive ? "В архиве" : "Актуальных событий"}:{" "}
+              <strong className="font-semibold text-zinc-900 dark:text-zinc-100">{total}</strong>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div ref={searchBoxRef} className="relative min-w-[210px] flex-1">
+              <label htmlFor="catalog-search" className="sr-only">
+                Поиск мероприятий
+              </label>
+              <div className="relative flex items-center">
+                <IconSearch className="pointer-events-none absolute left-3 h-4 w-4 text-zinc-400" />
+                <input
+                  id="catalog-search"
+                  name="q"
+                  type="search"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="search"
+                  className="input-field pl-9 pr-8"
+                  placeholder="Поиск событий и мест"
+                  value={filters.q}
+                  onFocus={() => setSuggestOpen(true)}
+                  onChange={(event) => {
+                    setFilters((prev) => ({ ...prev, q: event.target.value }));
+                    setSuggestOpen(true);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" || event.key === "Enter") setSuggestOpen(false);
+                  }}
+                />
+                {filters.q && (
+                  <button
+                    type="button"
+                    aria-label="Очистить поиск"
+                    className="absolute right-2 rounded p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                    onClick={() => {
+                      setFilters((prev) => ({ ...prev, q: "" }));
+                      setSuggestions([]);
+                    }}
+                  >
+                    <IconClose className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {suggestOpen && filters.q.trim().length >= 2 && suggestions.length > 0 && (
+                <ul
+                  role="listbox"
+                  aria-label="Подсказки поиска"
+                  className="absolute left-0 right-0 z-[1200] mt-1.5 overflow-hidden rounded-xl border border-zinc-200 bg-white p-1 shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
+                >
+                  {suggestions.map((item) => (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                        onClick={() => {
+                          setSuggestOpen(false);
+                          onOpenEvent(item.id);
+                        }}
+                      >
+                        <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                          {item.title}
+                        </span>
+                        <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
+                          {item.district_name ? `${item.district_name} · ` : ""}
+                          {item.category_name}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="hidden items-center gap-2 lg:flex">
+              <CustomSelect
+                ariaLabel="Район города"
+                value={filters.districtId}
+                onChange={(val) => setFilters((prev) => ({ ...prev, districtId: val }))}
+                options={districtOptions}
+                className="w-44"
               />
-            </label>
+              <CustomSelect
+                ariaLabel="Категория"
+                value={filters.categoryId}
+                onChange={(val) => setFilters((prev) => ({ ...prev, categoryId: val }))}
+                options={categoryOptions}
+                className="w-48"
+              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  aria-label="Начало периода"
+                  className="input-field w-36 tabular-nums"
+                  value={filters.dateFrom}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, archive: false, dateFrom: event.target.value }))
+                  }
+                />
+                <span className="text-xs text-zinc-400">/</span>
+                <input
+                  type="date"
+                  aria-label="Конец периода"
+                  className="input-field w-36 tabular-nums"
+                  value={filters.dateTo}
+                  onChange={(event) =>
+                    setFilters((prev) => ({ ...prev, archive: false, dateTo: event.target.value }))
+                  }
+                />
+              </div>
+            </div>
+
             <button
               type="button"
-              className={`relative shrink-0 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors ${
-                filtersOpen || activeFilterCount > 0
-                  ? "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300"
-                  : "border-slate-200 bg-white text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
-              }`}
-              onClick={() => setFiltersOpen((open) => !open)}
-              aria-expanded={filtersOpen}
+              className="btn-secondary px-3 py-2 lg:hidden"
+              aria-expanded={mobileFiltersOpen}
+              onClick={() => setMobileFiltersOpen((open) => !open)}
             >
-              Фильтры
-              {activeFilterCount > 0 && (
-                <span className="ml-1 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-bold text-white">
-                  {activeFilterCount}
+              <IconSliders className="h-4 w-4" />
+              <span>Фильтры</span>
+              {activeTags.length > 0 && (
+                <span className="rounded bg-blue-700 px-1.5 py-0.5 text-[11px] tabular-nums text-white">
+                  {activeTags.length}
                 </span>
               )}
             </button>
           </div>
 
-          {filtersOpen && (
-            <div className="mt-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-700 dark:bg-slate-900">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="filter-field-mobile col-span-2 sm:col-span-1">
-                  <span className="filter-label">Категория</span>
-                  <select
-                    className="filter-select-mobile"
-                    value={filters.categoryId}
-                    onChange={(event) => setFilters((prev) => ({ ...prev, categoryId: event.target.value }))}
-                  >
-                    <option value="">Все</option>
-                    {(meta?.categories || []).map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="filter-field-mobile col-span-2 sm:col-span-1">
-                  <span className="filter-label">Источник</span>
-                  <select
-                    className="filter-select-mobile"
-                    value={filters.eventType}
-                    onChange={(event) => setFilters((prev) => ({ ...prev, eventType: event.target.value }))}
-                  >
-                    <option value="">Все</option>
-                    <option value="OFFICIAL">Официальные</option>
-                    <option value="COMMUNITY">От жителей</option>
-                  </select>
-                </div>
-                <div className="filter-field-mobile">
-                  <span className="filter-label">С даты</span>
-                  <input
-                    type="date"
-                    className="filter-select-mobile"
-                    value={filters.dateFrom}
-                    onChange={(event) => setFilters((prev) => ({ ...prev, dateFrom: event.target.value }))}
-                  />
-                </div>
-                <div className="filter-field-mobile">
-                  <span className="filter-label">По дату</span>
-                  <input
-                    type="date"
-                    className="filter-select-mobile"
-                    value={filters.dateTo}
-                    onChange={(event) => setFilters((prev) => ({ ...prev, dateTo: event.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                {resultsLine}
-                <button type="button" className="btn-secondary shrink-0 px-3 py-1.5 text-xs" onClick={onResetFilters}>
-                  Сбросить
+          {mobileFiltersOpen && (
+            <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-2 lg:hidden">
+              <CustomSelect
+                ariaLabel="Район города"
+                value={filters.districtId}
+                onChange={(val) => setFilters((prev) => ({ ...prev, districtId: val }))}
+                options={districtOptions}
+              />
+              <CustomSelect
+                ariaLabel="Категория"
+                value={filters.categoryId}
+                onChange={(val) => setFilters((prev) => ({ ...prev, categoryId: val }))}
+                options={categoryOptions}
+              />
+              <input
+                type="date"
+                aria-label="Дата с"
+                className="input-field tabular-nums"
+                value={filters.dateFrom}
+                onChange={(event) =>
+                  setFilters((prev) => ({ ...prev, archive: false, dateFrom: event.target.value }))
+                }
+              />
+              <input
+                type="date"
+                aria-label="Дата по"
+                className="input-field tabular-nums"
+                value={filters.dateTo}
+                onChange={(event) =>
+                  setFilters((prev) => ({ ...prev, archive: false, dateTo: event.target.value }))
+                }
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="tab-bar" role="group" aria-label="Тип организатора">
+                <button
+                  type="button"
+                  className={`tab-btn text-xs ${filters.eventType === "" ? "tab-btn-active" : "tab-btn-inactive"}`}
+                  onClick={() => setFilters((prev) => ({ ...prev, eventType: "" }))}
+                >
+                  Все
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn text-xs ${filters.eventType === "OFFICIAL" ? "tab-btn-active" : "tab-btn-inactive"}`}
+                  onClick={() => setFilters((prev) => ({ ...prev, eventType: "OFFICIAL" }))}
+                >
+                  Официальная афиша
+                </button>
+                <button
+                  type="button"
+                  className={`tab-btn text-xs ${filters.eventType === "COMMUNITY" ? "tab-btn-active" : "tab-btn-inactive"}`}
+                  onClick={() => setFilters((prev) => ({ ...prev, eventType: "COMMUNITY" }))}
+                >
+                  От жителей
                 </button>
               </div>
+
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Выбор периода">
+                {[
+                  { id: "upcoming", label: "Актуальные", active: isUpcomingAll },
+                  { id: "today", label: "Сегодня", active: isTodayActive },
+                  { id: "weekend", label: "Выходные", active: isWeekendActive },
+                  { id: "archive", label: "Прошедшие", active: filters.archive }
+                ].map((chip) => (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    onClick={() => applyQuickPreset(chip.id)}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      chip.active
+                        ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                        : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
+                    }`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          )}
 
-          {!filtersOpen && <div className="mt-1.5">{resultsLine}</div>}
-
-          <div className="mt-2 flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
-            <button
-              type="button"
-              className={`flex-1 rounded-lg py-1.5 text-sm font-semibold transition-colors ${
-                mobileView === "list" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-400"
-              }`}
-              onClick={() => setMobileView("list")}
-            >
-              Список
-            </button>
-            <button
-              type="button"
-              className={`flex-1 rounded-lg py-1.5 text-sm font-semibold transition-colors ${
-                mobileView === "map" ? "bg-white text-indigo-700 shadow-sm dark:bg-slate-700 dark:text-indigo-300" : "text-slate-600 dark:text-slate-400"
-              }`}
-              onClick={() => setMobileView("map")}
-            >
-              Карта
-            </button>
-          </div>
-        </div>
-
-        {/* Десктоп: полная панель фильтров */}
-        <div className="mx-auto hidden w-full max-w-5xl lg:block">
-          <p className="mb-3 text-center text-xs font-bold uppercase tracking-widest text-indigo-600">
-            Найдите событие в Костроме
-          </p>
-          <div className="filter-shell filter-shell-feed">
-            <FilterFields filters={filters} setFilters={setFilters} meta={meta} />
-          </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            {resultsLine}
-            <button type="button" className="btn-secondary px-4 py-2 text-xs" onClick={onResetFilters}>
-              Сбросить
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <div className="flex min-h-0 flex-1 gap-3 overflow-hidden border-t border-slate-100 pt-2 dark:border-slate-800 lg:pt-3">
-        {/* Мобильная карта */}
-        {mobileView === "map" && (
-          <div className="h-full min-h-0 w-full lg:hidden">
-            <FeedMap
-              mapEvents={mapEvents}
-              events={events}
-              onOpenEvent={onOpenEvent}
-              className="h-full"
-            />
-          </div>
-        )}
-
-        {/* Список событий */}
-        <div
-          className={`custom-scrollbar h-full w-full overflow-y-auto py-1 pr-1 lg:block lg:w-[60%] ${
-            mobileView === "map" ? "hidden" : ""
-          }`}
-        >
-          {loading && (
-            <p className="py-8 text-center text-sm text-slate-500">Загрузка событий…</p>
-          )}
-          {!loading && events.length === 0 && (
-            <p className="py-8 text-center text-sm text-slate-500">События не найдены.</p>
-          )}
-
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
-            {events.map((event) => (
-              <EventFeedCard
-                key={event.id}
-                compact
-                event={event}
-                registrationStatus={registrationStatusMap.get(event.id)}
-                isFavorite={favorites.includes(event.id)}
-                canDelete={user?.role === "ADMIN" || myEventIds.has(event.id)}
-                token={token}
-                user={user}
-                onToggleFavorite={onToggleFavorite}
-                onAttendAction={onAttendAction}
-                onOpenEvent={onOpenEvent}
-                onDeleteEvent={onDeleteEvent}
-                onReport={onReportEvent}
-                onOpenUser={onOpenUser}
-              />
-            ))}
-          </div>
-
-          {totalPages > 1 && (
-            <div className="card-surface mt-4 flex items-center justify-center gap-3 p-3">
+            <div className="tab-bar" role="group" aria-label="Режим отображения">
               <button
                 type="button"
-                disabled={page <= 1}
-                className="btn-secondary px-4 py-2 text-sm disabled:opacity-40"
-                onClick={() => onPageChange(page - 1)}
+                className={`tab-btn hidden text-xs lg:inline-block ${viewMode === "split" ? "tab-btn-active" : "tab-btn-inactive"}`}
+                onClick={() => setViewMode("split")}
               >
-                ← Назад
+                Лента и карта
               </button>
-              <span className="text-sm font-semibold text-slate-900">
-                {page} / {totalPages}
-              </span>
               <button
                 type="button"
-                disabled={page >= totalPages}
-                className="btn-secondary px-4 py-2 text-sm disabled:opacity-40"
-                onClick={() => onPageChange(page + 1)}
+                className={`tab-btn text-xs ${
+                  viewMode === "list" ? "tab-btn-active" : "tab-btn-inactive"
+                }`}
+                onClick={() => setViewMode("list")}
               >
-                Вперёд →
+                Список
+              </button>
+              <button
+                type="button"
+                className={`tab-btn text-xs ${viewMode === "map" ? "tab-btn-active" : "tab-btn-inactive"}`}
+                onClick={() => setViewMode("map")}
+              >
+                Карта
+              </button>
+            </div>
+          </div>
+
+          {activeTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {activeTags.map((tag) => (
+                <button
+                  key={tag.key}
+                  type="button"
+                  onClick={tag.clear}
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 hover:bg-zinc-200 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
+                >
+                  <span>{tag.label}</span>
+                  <IconClose className="h-3 w-3" />
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="px-1.5 py-0.5 text-xs font-medium text-blue-700 hover:underline dark:text-blue-400"
+              >
+                Сбросить все
               </button>
             </div>
           )}
         </div>
+      </search>
 
-        {/* Десктопная карта */}
-        <aside className="relative hidden min-h-0 shrink-0 self-stretch lg:block lg:w-[40%]">
+      <div className="mx-auto w-full max-w-[1560px] flex-1 px-3 py-5 sm:px-6">
+        {viewMode === "map" ? (
           <FeedMap
             mapEvents={mapEvents}
-            events={events}
+            totalShown={events.length}
             onOpenEvent={onOpenEvent}
-            className="h-full min-h-[20rem]"
+            className="h-[calc(100vh-14rem)] min-h-[420px]"
           />
-        </aside>
+        ) : (
+          <div className={viewMode === "split" ? "grid grid-cols-1 items-start gap-6 lg:grid-cols-12" : ""}>
+            <div className={viewMode === "split" ? "lg:col-span-7" : ""}>
+              {loading && (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {[1, 2, 3, 4].map((n) => (
+                    <div key={n} className="card-surface overflow-hidden">
+                      <div className="aspect-[16/9] animate-pulse bg-zinc-200/80 dark:bg-zinc-800" />
+                      <div className="space-y-2.5 p-4">
+                        <div className="h-4 w-1/3 animate-pulse rounded bg-zinc-200/80 dark:bg-zinc-800" />
+                        <div className="h-5 w-4/5 animate-pulse rounded bg-zinc-200/80 dark:bg-zinc-800" />
+                        <div className="h-4 w-2/3 animate-pulse rounded bg-zinc-200/80 dark:bg-zinc-800" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {!loading && events.length === 0 && (
+                <div className="empty-state space-y-3 py-14">
+                  <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                    {activeTags.length > 0 || filters.q.trim()
+                      ? "По выбранным фильтрам ничего не нашлось"
+                      : "На этот период мероприятий пока нет"}
+                  </p>
+                  <p className="text-xs text-muted">
+                    Попробуйте сбросить ограничения или выбрать другую категорию.
+                  </p>
+                  {(activeTags.length > 0 || filters.q.trim()) && (
+                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                      <button type="button" className="btn-primary text-xs" onClick={onResetFilters}>
+                        Сбросить фильтры
+                      </button>
+                      {(meta?.categories || []).slice(0, 3).map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          className="btn-secondary px-3 py-1.5 text-xs"
+                          onClick={() => {
+                            onResetFilters();
+                            setFilters((prev) => ({ ...prev, categoryId: cat.id }));
+                          }}
+                        >
+                          {cat.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!loading && events.length > 0 && (
+                <div
+                  className={`grid grid-cols-1 gap-4 ${
+                    viewMode === "list"
+                      ? "md:grid-cols-2 lg:grid-cols-3"
+                      : "md:grid-cols-2"
+                  }`}
+                >
+                  {events.map((event) => (
+                    <EventFeedCard
+                      key={event.id}
+                      compact
+                      event={event}
+                      registrationStatus={registrationStatusMap.get(event.id)}
+                      isFavorite={favorites.includes(event.id)}
+                      canDelete={isStaffRole(user?.role) || myEventIds.has(event.id)}
+                      token={token}
+                      user={user}
+                      onToggleFavorite={onToggleFavorite}
+                      onAttendAction={onAttendAction}
+                      onOpenEvent={onOpenEvent}
+                      onDeleteEvent={onDeleteEvent}
+                      onReport={onReportEvent}
+                      onOpenUser={onOpenUser}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {totalPages > 1 && (
+                <div className="mt-6 flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    className="btn-secondary px-3.5 py-1.5 text-xs"
+                    onClick={() => onPageChange(page - 1)}
+                  >
+                    Предыдущая
+                  </button>
+                  <span className="text-xs font-medium tabular-nums text-zinc-600 dark:text-zinc-400">
+                    Страница {page} из {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= totalPages}
+                    className="btn-secondary px-3.5 py-1.5 text-xs"
+                    onClick={() => onPageChange(page + 1)}
+                  >
+                    Следующая
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {viewMode === "split" && (
+              <aside className="hidden lg:sticky lg:top-[5.25rem] lg:col-span-5 lg:block">
+                <FeedMap
+                  mapEvents={mapEvents}
+                  totalShown={events.length}
+                  onOpenEvent={onOpenEvent}
+                  className="h-[calc(100vh-6.75rem)] min-h-[500px]"
+                />
+              </aside>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

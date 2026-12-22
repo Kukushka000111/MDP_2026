@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { updateMyProfile } from "../api";
 import { fieldErrorClass, readImageFileAsDataUrl } from "../utils";
 import { validatePersonName } from "../validation/userValidation";
+import { IconTrash, IconUpload } from "./Icons";
 
 export default function ProfileEditSection({ profile, token, onUpdated, onCancel, showToast }) {
+  const fileRef = useRef(null);
   const [form, setForm] = useState({
     firstName: "",
     lastName: "",
@@ -36,7 +38,7 @@ export default function ProfileEditSection({ profile, token, onUpdated, onCancel
     try {
       const dataUrl = await readImageFileAsDataUrl(file);
       setForm((prev) => ({ ...prev, avatarUrl: dataUrl }));
-      showToast("Фото добавлено", "success");
+      showToast("Фотография загружена", "success");
     } catch (error) {
       showToast(error.message, "error");
       event.target.value = "";
@@ -48,8 +50,12 @@ export default function ProfileEditSection({ profile, token, onUpdated, onCancel
     const nextErrors = {};
     const firstErr = validatePersonName(form.firstName, "Имя");
     if (firstErr) nextErrors.firstName = firstErr;
-    const lastErr = validatePersonName(form.lastName, "Фамилия");
-    if (lastErr) nextErrors.lastName = lastErr;
+    if (form.lastName.trim()) {
+      const lastErr = validatePersonName(form.lastName, "Фамилия");
+      if (lastErr) nextErrors.lastName = lastErr;
+    } else {
+      nextErrors.lastName = "Укажите фамилию";
+    }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
@@ -65,7 +71,7 @@ export default function ProfileEditSection({ profile, token, onUpdated, onCancel
         bio: form.bio.trim()
       });
       onUpdated(updated);
-      showToast("Профиль сохранён", "success");
+      showToast("Изменения профиля сохранены", "success");
     } catch (error) {
       showToast(error.message, "error");
     } finally {
@@ -73,58 +79,159 @@ export default function ProfileEditSection({ profile, token, onUpdated, onCancel
     }
   }
 
-  const inputCls = (field) =>
-    `input-field ${fieldErrorClass(Boolean(errors[field]))}`;
+  const inputCls = (field) => `input-field ${fieldErrorClass(Boolean(errors[field]))}`;
+  const initials = `${form.firstName.charAt(0)}${form.lastName.charAt(0)}`.trim().toUpperCase() || "?";
 
   return (
-    <section className="card-surface mx-auto max-w-2xl p-6 sm:p-8">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="section-heading text-2xl">Редактирование профиля</h2>
+    <section className="card-surface mx-auto max-w-2xl p-6 sm:p-7">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+        <h1 className="section-heading text-xl">Настройки профиля</h1>
         {onCancel && (
-          <button type="button" className="btn-secondary px-4 py-2 text-sm" onClick={onCancel}>
+          <button type="button" className="btn-secondary text-xs" onClick={onCancel}>
             Отмена
           </button>
         )}
       </div>
-      <p className="mb-4 text-sm text-muted">
-        Эти данные подставляются при создании мероприятий (организатор и контакты).
-      </p>
 
-      <form onSubmit={handleSubmit} className="grid max-w-2xl grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-        <div>
-          <label className="form-label mb-1 block">Имя</label>
-          <input className={inputCls("firstName")} value={form.firstName} onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))} />
-          {errors.firstName && <p className="mt-1 text-xs text-rose-600">{errors.firstName}</p>}
+      <form onSubmit={handleSubmit} className="space-y-5 text-sm" noValidate>
+        <div className="flex flex-wrap items-center gap-4">
+          {form.avatarUrl ? (
+            <img
+              src={form.avatarUrl}
+              alt="Аватар"
+              className="h-16 w-16 shrink-0 rounded-full border border-zinc-200 object-cover dark:border-zinc-700"
+            />
+          ) : (
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-lg font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+              {initials}
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="btn-secondary px-3 py-1.5 text-xs"
+                onClick={() => fileRef.current?.click()}
+              >
+                <IconUpload className="h-3.5 w-3.5" />
+                <span>Загрузить фото</span>
+              </button>
+              {form.avatarUrl && (
+                <button
+                  type="button"
+                  className="btn-danger px-2.5 py-1.5 text-xs"
+                  onClick={() => setForm((p) => ({ ...p, avatarUrl: "" }))}
+                >
+                  <IconTrash className="h-3.5 w-3.5" />
+                  <span>Удалить</span>
+                </button>
+              )}
+            </div>
+            <p className="text-xs text-muted">JPG, PNG или WebP до 5 МБ</p>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sr-only"
+              onChange={handleAvatarFile}
+            />
+          </div>
         </div>
-        <div>
-          <label className="form-label mb-1 block">Фамилия</label>
-          <input className={inputCls("lastName")} value={form.lastName} onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))} />
-          {errors.lastName && <p className="mt-1 text-xs text-rose-600">{errors.lastName}</p>}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label htmlFor="prof-first-name" className="form-label mb-1 block">
+              Имя
+            </label>
+            <input
+              id="prof-first-name"
+              name="firstName"
+              autoComplete="given-name"
+              className={inputCls("firstName")}
+              value={form.firstName}
+              onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))}
+            />
+            {errors.firstName && <p className="mt-1 text-xs text-rose-600">{errors.firstName}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="prof-last-name" className="form-label mb-1 block">
+              Фамилия
+            </label>
+            <input
+              id="prof-last-name"
+              name="lastName"
+              autoComplete="family-name"
+              className={inputCls("lastName")}
+              value={form.lastName}
+              onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))}
+            />
+            {errors.lastName && <p className="mt-1 text-xs text-rose-600">{errors.lastName}</p>}
+          </div>
+
+          <div>
+            <label htmlFor="prof-phone" className="form-label mb-1 block">
+              Мобильный телефон
+            </label>
+            <input
+              id="prof-phone"
+              name="phone"
+              type="tel"
+              autoComplete="tel"
+              className="input-field tabular-nums"
+              placeholder="+7 910 954-12-30"
+              value={form.phone}
+              onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="prof-telegram" className="form-label mb-1 block">
+              Telegram
+            </label>
+            <input
+              id="prof-telegram"
+              name="telegram"
+              className="input-field"
+              placeholder="@username"
+              value={form.telegram}
+              onChange={(e) => setForm((p) => ({ ...p, telegram: e.target.value }))}
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label htmlFor="prof-vk" className="form-label mb-1 block">
+              Страница или сообщество ВКонтакте
+            </label>
+            <input
+              id="prof-vk"
+              name="vkUrl"
+              className="input-field"
+              placeholder="vk.com/parks44"
+              value={form.vkUrl}
+              onChange={(e) => setForm((p) => ({ ...p, vkUrl: e.target.value }))}
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label htmlFor="prof-bio" className="form-label mb-1 block">
+              О себе и проводимых событиях
+            </label>
+            <textarea
+              id="prof-bio"
+              name="bio"
+              className="input-field"
+              rows={3}
+              placeholder="Коротко расскажите о своих встречах, клубе или площадке"
+              value={form.bio}
+              onChange={(e) => setForm((p) => ({ ...p, bio: e.target.value }))}
+            />
+          </div>
         </div>
-        <div>
-          <label className="form-label mb-1 block">Телефон</label>
-          <input className="input-field" placeholder="+7 ..." value={form.phone} onChange={(e) => setForm((p) => ({ ...p, phone: e.target.value }))} />
-        </div>
-        <div>
-          <label className="form-label mb-1 block">Telegram</label>
-          <input className="input-field" placeholder="@username" value={form.telegram} onChange={(e) => setForm((p) => ({ ...p, telegram: e.target.value }))} />
-        </div>
-        <div>
-          <label className="form-label mb-1 block">VK</label>
-          <input className="input-field" placeholder="id или ссылка" value={form.vkUrl} onChange={(e) => setForm((p) => ({ ...p, vkUrl: e.target.value }))} />
-        </div>
-        <div className="sm:col-span-2">
-          <label className="form-label mb-1 block">Фото (URL или файл до 2 МБ)</label>
-          <input className="input-field mb-2" placeholder="https://..." value={form.avatarUrl.startsWith("data:") ? "" : form.avatarUrl} onChange={(e) => setForm((p) => ({ ...p, avatarUrl: e.target.value }))} />
-          <input type="file" accept="image/*" className="text-xs" onChange={handleAvatarFile} />
-        </div>
-        <div className="sm:col-span-2">
-          <label className="form-label mb-1 block">О себе</label>
-          <textarea className="input-field" rows={3} value={form.bio} onChange={(e) => setForm((p) => ({ ...p, bio: e.target.value }))} />
-        </div>
-        <div className="sm:col-span-2">
-          <button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">
-            {saving ? "Сохранение..." : "Сохранить"}
+
+        <div className="border-t border-zinc-100 pt-4 dark:border-zinc-800">
+          <button type="submit" disabled={saving} className="btn-primary px-5">
+            {saving ? "Сохранение…" : "Сохранить изменения"}
           </button>
         </div>
       </form>

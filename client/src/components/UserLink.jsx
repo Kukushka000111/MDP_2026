@@ -10,10 +10,10 @@ export default function UserLink({ userId, name, avatarUrl, onOpenUser, classNam
         event.stopPropagation();
         onOpenUser(userId);
       }}
-      className={`inline-flex items-center gap-2 text-left text-indigo-700 underline-offset-2 hover:underline ${className}`}
+      className={`inline-flex items-center gap-2 text-left text-zinc-900 underline-offset-2 hover:text-blue-700 hover:underline dark:text-zinc-100 dark:hover:text-blue-400 ${className}`}
     >
       {avatarUrl && (
-        <img src={avatarUrl} alt="" className="h-6 w-6 shrink-0 rounded-full object-cover" />
+        <img src={avatarUrl} alt="" className="h-5 w-5 shrink-0 rounded-full object-cover" />
       )}
       <span>{name}</span>
     </button>

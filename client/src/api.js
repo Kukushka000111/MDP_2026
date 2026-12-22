@@ -4,26 +4,12 @@ function authHeaders(token) {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-const API_ERROR_RU = {
-  "Email is already registered": "Этот email уже занят",
-  "Invalid credentials": "Неверный логин или пароль",
-  "Неверный логин или пароль": "Неверный логин или пароль",
-  "Этот логин уже занят": "Этот логин уже занят",
-  "startsAt must be earlier than endsAt": "Дата окончания должна быть позже даты начала",
-  "Свободных мест нет": "Свободных мест нет",
-  "Вы уже подали заявку на это мероприятие": "Вы уже подали заявку на это мероприятие",
-  "Организатор не может записаться на своё мероприятие":
-    "Организатор не может записаться на своё мероприятие",
-  "Отзыв могут оставить только записавшиеся на мероприятие":
-    "Отзыв могут оставить только записавшиеся на мероприятие"
-};
-
 async function parseApiError(response, fallback) {
   try {
     const data = await response.json();
-    if (data?.error) return API_ERROR_RU[data.error] || data.error;
+    if (data?.error) return data.error;
   } catch (_error) {
-    // keep fallback
+    return fallback;
   }
   return fallback;
 }
@@ -38,9 +24,15 @@ export async function getEvents(filters, pagination = { page: 1, limit: 10 }) {
   const params = new URLSearchParams();
   if (filters.q) params.set("q", filters.q);
   if (filters.categoryId) params.set("categoryId", filters.categoryId);
+  if (filters.districtId) params.set("districtId", filters.districtId);
   if (filters.dateFrom) params.set("dateFrom", new Date(filters.dateFrom).toISOString());
-  if (filters.dateTo) params.set("dateTo", new Date(filters.dateTo).toISOString());
+  if (filters.dateTo) {
+    const end = new Date(filters.dateTo);
+    end.setHours(23, 59, 59, 999);
+    params.set("dateTo", end.toISOString());
+  }
   if (filters.eventType) params.set("type", filters.eventType);
+  if (filters.archive) params.set("archive", "true");
   params.set("page", String(pagination.page));
   params.set("limit", String(pagination.limit));
 
@@ -56,11 +48,21 @@ export async function getEvents(filters, pagination = { page: 1, limit: 10 }) {
   };
 }
 
+export async function getEventSuggestions(query) {
+  const trimmed = String(query || "").trim();
+  if (trimmed.length < 2) return [];
+  const params = new URLSearchParams({ q: trimmed });
+  const response = await fetch(`${API_BASE}/events/suggest?${params.toString()}`);
+  if (!response.ok) return [];
+  const data = await response.json();
+  return data.items || [];
+}
+
 export async function getAdminStats(token) {
   const response = await fetch(`${API_BASE}/admin/stats`, {
     headers: authHeaders(token)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить статистику"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить сводку"));
   return response.json();
 }
 
@@ -68,7 +70,7 @@ export async function getEventReports(token) {
   const response = await fetch(`${API_BASE}/admin/reports`, {
     headers: authHeaders(token)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить жалобы"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить обращения"));
   const data = await response.json();
   return data.items || [];
 }
@@ -83,20 +85,32 @@ export async function getEventDetails(eventId, token = "") {
 }
 
 export async function getMeta() {
-  const categoriesRes = await fetch(`${API_BASE}/meta/categories`);
-  if (!categoriesRes.ok) {
+  const [categoriesRes, districtsRes, reasonsRes] = await Promise.all([
+    fetch(`${API_BASE}/meta/categories`),
+    fetch(`${API_BASE}/meta/districts`),
+    fetch(`${API_BASE}/meta/rejection-reasons`)
+  ]);
+  if (!categoriesRes.ok || !districtsRes.ok) {
     throw new Error("Не удалось загрузить справочники");
   }
-  const categoriesData = await categoriesRes.json();
+  const [categoriesData, districtsData, reasonsData] = await Promise.all([
+    categoriesRes.json(),
+    districtsRes.json(),
+    reasonsRes.ok ? reasonsRes.json() : Promise.resolve({ items: [] })
+  ]);
   return {
-    categories: categoriesData.items || []
+    categories: categoriesData.items || [],
+    districts: districtsData.items || [],
+    rejectionReasons: reasonsData.items || []
   };
 }
 
-export async function getCaptcha() {
-  const response = await fetch(`${API_BASE}/auth/captcha`);
-  if (!response.ok) throw new Error("Не удалось загрузить капчу");
-  return response.json();
+export async function geocodeAddress(query) {
+  const params = new URLSearchParams({ q: query });
+  const response = await fetch(`${API_BASE}/meta/geocode?${params.toString()}`);
+  if (!response.ok) return [];
+  const data = await response.json();
+  return data.items || [];
 }
 
 export async function reportEvent(token, eventId, reason = "") {
@@ -108,7 +122,7 @@ export async function reportEvent(token, eventId, reason = "") {
     },
     body: JSON.stringify({ reason })
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось отправить жалобу"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось отправить обращение"));
   return response.json();
 }
 
@@ -125,7 +139,7 @@ export async function markAllNotificationsRead(token) {
     method: "PATCH",
     headers: authHeaders(token)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Ошибка"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить уведомления"));
 }
 
 export async function markNotificationRead(token, notificationId) {
@@ -133,7 +147,7 @@ export async function markNotificationRead(token, notificationId) {
     method: "PATCH",
     headers: authHeaders(token)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Ошибка"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить уведомление"));
 }
 
 export async function checkAuthAvailability(field, value) {
@@ -151,6 +165,32 @@ export async function register(payload) {
     body: JSON.stringify(payload)
   });
   if (!response.ok) throw new Error(await parseApiError(response, "Ошибка регистрации"));
+  return response.json();
+}
+
+export async function sendPhoneVerificationCode(token, phone = "") {
+  const response = await fetch(`${API_BASE}/auth/send-phone-code`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(token)
+    },
+    body: JSON.stringify({ phone })
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось отправить SMS-код"));
+  return response.json();
+}
+
+export async function verifyPhoneCode(token, code) {
+  const response = await fetch(`${API_BASE}/auth/verify-phone`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(token)
+    },
+    body: JSON.stringify({ code })
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось подтвердить номер"));
   return response.json();
 }
 
@@ -191,7 +231,7 @@ export async function addServerFavorite(token, eventId) {
     },
     body: JSON.stringify({ eventId })
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось добавить в избранное"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось сохранить в избранное"));
 }
 
 export async function removeServerFavorite(token, eventId) {
@@ -219,7 +259,7 @@ export async function createEvent(token, payload) {
     },
     body: JSON.stringify(payload)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось создать мероприятие"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось сохранить заявку"));
   return response.json();
 }
 
@@ -232,7 +272,7 @@ export async function updateEvent(token, eventId, payload) {
     },
     body: JSON.stringify(payload)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить мероприятие"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить карточку"));
   return response.json();
 }
 
@@ -253,7 +293,7 @@ export async function getModerationQueue(token, status = "") {
       headers: authHeaders(token)
     }
   );
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить очередь модерации"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить очередь заявок"));
   const data = await response.json();
   return data.items || [];
 }
@@ -267,15 +307,103 @@ export async function moderateEvent(token, eventId, payload) {
     },
     body: JSON.stringify(payload)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить модерацию"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось сохранить решение"));
   return response.json();
+}
+
+export async function getAdminUsers(token, query = "") {
+  const params = new URLSearchParams();
+  if (query.trim()) params.set("q", query.trim());
+  const response = await fetch(`${API_BASE}/admin/users?${params.toString()}`, {
+    headers: authHeaders(token)
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить список пользователей"));
+  const data = await response.json();
+  return data.items || [];
+}
+
+export async function setAdminUserBlock(token, userId, isBlocked, reason = "") {
+  const response = await fetch(`${API_BASE}/admin/users/${userId}/block`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(token)
+    },
+    body: JSON.stringify({ isBlocked, reason })
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось изменить статус блокировки"));
+  const data = await response.json();
+  return data.item;
+}
+
+export async function setAdminUserRole(token, userId, role) {
+  const response = await fetch(`${API_BASE}/admin/users/${userId}/role`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(token)
+    },
+    body: JSON.stringify({ role })
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось изменить роль"));
+  const data = await response.json();
+  return data.item;
+}
+
+export async function getAdminCategories(token) {
+  const response = await fetch(`${API_BASE}/admin/categories`, {
+    headers: authHeaders(token)
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить категории"));
+  const data = await response.json();
+  return data.items || [];
+}
+
+export async function createAdminCategory(token, payload) {
+  const response = await fetch(`${API_BASE}/admin/categories`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(token)
+    },
+    body: JSON.stringify(payload)
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось добавить категорию"));
+  const data = await response.json();
+  return data.item;
+}
+
+export async function updateAdminCategory(token, categoryId, payload) {
+  const response = await fetch(`${API_BASE}/admin/categories/${categoryId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...authHeaders(token)
+    },
+    body: JSON.stringify(payload)
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить категорию"));
+  const data = await response.json();
+  return data.item;
+}
+
+export async function deleteAdminCategory(token, categoryId) {
+  const response = await fetch(`${API_BASE}/admin/categories/${categoryId}`, {
+    method: "DELETE",
+    headers: authHeaders(token)
+  });
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось удалить категорию"));
 }
 
 export async function getReviews(eventId) {
   const response = await fetch(`${API_BASE}/reviews/event/${eventId}`);
   if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить отзывы"));
   const data = await response.json();
-  return data.items || [];
+  return {
+    items: data.items || [],
+    averageRating: data.averageRating ?? null,
+    totalCount: data.totalCount ?? 0
+  };
 }
 
 export async function upsertReview(token, payload) {
@@ -287,7 +415,7 @@ export async function upsertReview(token, payload) {
     },
     body: JSON.stringify(payload)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось сохранить отзыв"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось опубликовать отзыв"));
   return response.json();
 }
 
@@ -333,7 +461,7 @@ export async function getParticipants(token, eventId) {
   const response = await fetch(`${API_BASE}/events/${eventId}/participants`, {
     headers: authHeaders(token)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить участников"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить заявки"));
   const data = await response.json();
   return data.items || [];
 }
@@ -355,7 +483,7 @@ export async function reviewEventRegistration(token, eventId, userId, status) {
     },
     body: JSON.stringify({ status })
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить заявку"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось обновить статус заявки"));
   return response.json();
 }
 
@@ -400,7 +528,7 @@ export async function getMyCreatedEvents(token) {
   const response = await fetch(`${API_BASE}/me/created-events`, {
     headers: authHeaders(token)
   });
-  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить мои мероприятия"));
+  if (!response.ok) throw new Error(await parseApiError(response, "Не удалось загрузить созданные события"));
   const data = await response.json();
   return data.items || [];
 }
@@ -413,4 +541,3 @@ export async function getMyAttendingEvents(token) {
   const data = await response.json();
   return data.items || [];
 }
-

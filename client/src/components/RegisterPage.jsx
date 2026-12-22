@@ -1,55 +1,41 @@
 import { useEffect, useState } from "react";
-import { checkAuthAvailability, getCaptcha, register } from "../api";
+import {
+  checkAuthAvailability,
+  register,
+  sendPhoneVerificationCode,
+  verifyPhoneCode
+} from "../api";
 import { PAGES } from "../constants";
+import { fieldErrorClass } from "../utils";
+import { validateRegisterForm } from "../validation/userValidation";
 import PasswordInput from "./PasswordInput";
 import PasswordStrengthHints from "./PasswordStrengthHints";
-import { fieldErrorClass } from "../utils";
-import { validateLogin, validateRegisterForm } from "../validation/userValidation";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function Field({ label, error, children }) {
-  return (
-    <div>
-      <label className="form-label mb-1 block">{label}</label>
-      {children}
-      {error && <p className="mt-1 text-xs text-rose-600">{error}</p>}
-    </div>
-  );
+function formatTimer(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 export default function RegisterPage({ onSuccess, onNavigate, showToast }) {
   const [form, setForm] = useState({
-    firstName: "",
-    lastName: "",
+    fullName: "",
     email: "",
-    login: "",
-    password: "",
-    passwordConfirm: "",
-    acceptRules: false,
-    ageStatus: "",
-    gender: "",
-    captchaAnswer: ""
+    phone: "",
+    password: ""
   });
-  const [captcha, setCaptcha] = useState({ captchaId: "", question: "" });
   const [errors, setErrors] = useState({});
-  const [availability, setAvailability] = useState({ email: null, login: null });
-  const [checking, setChecking] = useState({ email: false, login: false });
+  const [availability, setAvailability] = useState({ email: null, phone: null });
   const [submitting, setSubmitting] = useState(false);
 
-  async function loadCaptcha() {
-    try {
-      const data = await getCaptcha();
-      setCaptcha({ captchaId: data.captchaId, question: data.question });
-      setForm((prev) => ({ ...prev, captchaAnswer: "" }));
-    } catch (error) {
-      showToast(error.message, "error");
-    }
-  }
-
-  useEffect(() => {
-    loadCaptcha();
-  }, []);
+  const [pendingSession, setPendingSession] = useState(null);
+  const [smsCode, setSmsCode] = useState("");
+  const [demoCode, setDemoCode] = useState("");
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [codeError, setCodeError] = useState("");
+  const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
     const email = form.email.trim().toLowerCase();
@@ -57,31 +43,35 @@ export default function RegisterPage({ onSuccess, onNavigate, showToast }) {
       setAvailability((prev) => ({ ...prev, email: null }));
       return undefined;
     }
-    setChecking((prev) => ({ ...prev, email: true }));
     const timer = setTimeout(async () => {
       const result = await checkAuthAvailability("email", email);
       setAvailability((prev) => ({ ...prev, email: result.available }));
-      setChecking((prev) => ({ ...prev, email: false }));
-    }, 450);
+    }, 350);
     return () => clearTimeout(timer);
   }, [form.email]);
 
   useEffect(() => {
-    const login = form.login.trim().toLowerCase();
-    if (login.length < 6) {
-      setAvailability((prev) => ({ ...prev, login: null }));
+    const digits = form.phone.replace(/\D/g, "");
+    if (digits.length < 10) {
+      setAvailability((prev) => ({ ...prev, phone: null }));
       return undefined;
     }
-    setChecking((prev) => ({ ...prev, login: true }));
     const timer = setTimeout(async () => {
-      const result = await checkAuthAvailability("login", login);
-      setAvailability((prev) => ({ ...prev, login: result.available }));
-      setChecking((prev) => ({ ...prev, login: false }));
-    }, 450);
+      const result = await checkAuthAvailability("phone", form.phone);
+      setAvailability((prev) => ({ ...prev, phone: result.available }));
+    }, 350);
     return () => clearTimeout(timer);
-  }, [form.login]);
+  }, [form.phone]);
 
-  async function handleSubmit(event) {
+  useEffect(() => {
+    if (!pendingSession || secondsLeft <= 0) return undefined;
+    const timer = setInterval(() => {
+      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [pendingSession, secondsLeft]);
+
+  async function handleRegisterSubmit(event) {
     event.preventDefault();
     const nextErrors = validateRegisterForm(form, availability);
     setErrors(nextErrors);
@@ -93,204 +83,274 @@ export default function RegisterPage({ onSuccess, onNavigate, showToast }) {
     setSubmitting(true);
     try {
       const result = await register({
-        firstName: form.firstName.trim().replace(/\s+/g, " "),
-        lastName: form.lastName.trim().replace(/\s+/g, " "),
+        fullName: form.fullName.trim().replace(/\s+/g, " "),
         email: form.email.trim(),
-        login: form.login.trim(),
-        password: form.password,
-        passwordConfirm: form.passwordConfirm,
-        acceptRules: form.acceptRules,
-        ageStatus: form.ageStatus,
-        gender: form.gender,
-        captchaId: captcha.captchaId,
-        captchaAnswer: form.captchaAnswer
+        phone: form.phone.trim(),
+        password: form.password
       });
-      onSuccess(result);
+      setPendingSession({ token: result.token, user: result.user });
+      setDemoCode(result.demoSmsCode || "");
+      setSecondsLeft(result.expiresInSeconds || 180);
+      setSmsCode("");
+      setCodeError("");
     } catch (error) {
       showToast(error.message, "error");
-      if (error.message.includes("капч")) loadCaptcha();
     } finally {
       setSubmitting(false);
     }
   }
 
-  const inputCls = (field) =>
-    `input-field ${fieldErrorClass(Boolean(errors[field]))}`;
+  async function handleVerifySubmit(event) {
+    event.preventDefault();
+    if (!pendingSession) return;
+    if (!/^\d{4}$/.test(smsCode.trim())) {
+      setCodeError("Введите 4-значный код из SMS");
+      return;
+    }
 
-  const loginFormatHint = form.login.trim() ? validateLogin(form.login) : "";
-  const loginTaken = availability.login === false;
-  const loginFree = availability.login === true && form.login.trim().length >= 6 && !loginFormatHint;
-  const canSubmit = !checking.email && !checking.login && !submitting;
+    setVerifying(true);
+    setCodeError("");
+    try {
+      const verified = await verifyPhoneCode(pendingSession.token, smsCode.trim());
+      onSuccess({
+        token: pendingSession.token,
+        user: verified.user
+      });
+    } catch (error) {
+      setCodeError(error.message);
+    } finally {
+      setVerifying(false);
+    }
+  }
+
+  async function handleResendCode() {
+    if (!pendingSession) return;
+    try {
+      const res = await sendPhoneVerificationCode(pendingSession.token, pendingSession.user.phone);
+      setDemoCode(res.demoSmsCode || "");
+      setSecondsLeft(res.expiresInSeconds || 180);
+      setSmsCode("");
+      setCodeError("");
+      showToast("Новый SMS-код отправлен", "success");
+    } catch (error) {
+      showToast(error.message, "error");
+    }
+  }
+
+  if (pendingSession) {
+    return (
+      <section className="card-surface mx-auto my-6 w-full max-w-md p-6 sm:p-7">
+        <h1 className="section-heading text-xl">Подтверждение номера</h1>
+        <p className="mt-1.5 text-sm text-muted">
+          Мы отправили одноразовый 4-значный код на номер{" "}
+          <strong className="font-medium text-zinc-900 dark:text-zinc-100">
+            {pendingSession.user.phone}
+          </strong>
+        </p>
+
+        {demoCode && (
+          <div className="surface-muted mt-4 flex items-center justify-between px-3.5 py-2.5 text-xs">
+            <span className="text-muted">Тестовый SMS-шлюз:</span>
+            <code className="font-semibold tabular-nums text-blue-700 dark:text-blue-400">
+              {demoCode}
+            </code>
+          </div>
+        )}
+
+        <form onSubmit={handleVerifySubmit} className="mt-4 space-y-4" noValidate>
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label htmlFor="sms-code-input" className="form-label">
+                Код из SMS
+              </label>
+              <span className="text-xs tabular-nums text-muted">
+                {secondsLeft > 0 ? `Действует ${formatTimer(secondsLeft)}` : "Срок кода истёк"}
+              </span>
+            </div>
+            <input
+              id="sms-code-input"
+              name="code"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={4}
+              pattern="\d{4}"
+              required
+              autoFocus
+              disabled={secondsLeft <= 0}
+              className={`input-field text-center text-lg font-semibold tracking-widest tabular-nums ${fieldErrorClass(Boolean(codeError))}`}
+              placeholder="0000"
+              value={smsCode}
+              onChange={(e) => {
+                setSmsCode(e.target.value.replace(/\D/g, "").slice(0, 4));
+                if (codeError) setCodeError("");
+              }}
+            />
+            {codeError && <p className="mt-1 text-xs text-rose-600">{codeError}</p>}
+          </div>
+
+          {secondsLeft > 0 ? (
+            <button
+              type="submit"
+              disabled={verifying}
+              className="btn-primary w-full py-2.5"
+            >
+              {verifying ? "Проверка…" : "Подтвердить номер и войти"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleResendCode}
+              className="btn-primary w-full py-2.5"
+            >
+              Отправить код повторно
+            </button>
+          )}
+        </form>
+
+        <div className="mt-4 flex items-center justify-between text-xs">
+          <button
+            type="button"
+            onClick={handleResendCode}
+            className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+          >
+            Отправить новый код
+          </button>
+          <button
+            type="button"
+            onClick={() => onSuccess(pendingSession)}
+            className="text-muted hover:text-zinc-900 dark:hover:text-zinc-200"
+          >
+            Подтвердить позже
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
-    <section className="card-surface mx-auto mb-6 max-w-xl p-8">
-      <h2 className="section-heading mb-1 text-2xl">Регистрация</h2>
-      <p className="mb-4 text-sm text-muted">
-        После регистрации заполните контакты в профиле — они подставятся при создании мероприятий.
-      </p>
+    <section className="card-surface mx-auto my-6 w-full max-w-md p-6 sm:p-7">
+      <h1 className="section-heading mb-5 text-xl">Регистрация</h1>
 
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Имя *" error={errors.firstName}>
-            <input
-              className={inputCls("firstName")}
-              placeholder="Иван или Анна Мария"
-              value={form.firstName}
-              onChange={(e) => setForm((p) => ({ ...p, firstName: e.target.value }))}
-            />
-          </Field>
-          <Field label="Фамилия *" error={errors.lastName}>
-            <input
-              className={inputCls("lastName")}
-              placeholder="Иванов или Петров Сидоров"
-              value={form.lastName}
-              onChange={(e) => setForm((p) => ({ ...p, lastName: e.target.value }))}
-            />
-          </Field>
+      <form onSubmit={handleRegisterSubmit} className="space-y-4" noValidate>
+        <div>
+          <label htmlFor="reg-fullname" className="form-label mb-1 block">
+            Имя и фамилия
+          </label>
+          <input
+            id="reg-fullname"
+            name="fullName"
+            type="text"
+            required
+            autoComplete="name"
+            enterKeyHint="next"
+            aria-invalid={errors.fullName ? "true" : undefined}
+            className={`input-field ${fieldErrorClass(Boolean(errors.fullName))}`}
+            placeholder="Алексей Смирнов"
+            value={form.fullName}
+            onChange={(e) => {
+              const val = e.target.value;
+              setForm((p) => ({ ...p, fullName: val }));
+              if (errors.fullName) setErrors((p) => ({ ...p, fullName: "" }));
+            }}
+          />
+          {errors.fullName && <p className="mt-1 text-xs text-rose-600">{errors.fullName}</p>}
         </div>
 
-        <Field
-          label="Email *"
-          error={errors.email || (availability.email === false ? "Этот email уже занят" : "")}
-        >
+        <div>
+          <label htmlFor="reg-email" className="form-label mb-1 block">
+            Электронная почта
+          </label>
           <input
+            id="reg-email"
+            name="email"
             type="email"
-            className={inputCls("email")}
-            value={form.email}
-            onChange={(e) => setForm((p) => ({ ...p, email: e.target.value }))}
-          />
-          {checking.email && <p className="mt-1 text-xs text-slate-400">Проверка email...</p>}
-          {availability.email === true && form.email && (
-            <p className="mt-1 text-xs text-emerald-600">Email свободен</p>
-          )}
-        </Field>
-
-        <Field
-          label="Логин *"
-          error={
-            errors.login
-            || loginFormatHint
-            || (loginTaken ? "Этот логин уже занят" : "")
-          }
-        >
-          <input
-            className={`input-field ${
-              errors.login || loginFormatHint || loginTaken
-                ? "border-rose-500 ring-1 ring-rose-300"
-                : loginFree
-                  ? "border-emerald-500 ring-1 ring-emerald-200"
-                  : "border-slate-300"
-            }`}
-            value={form.login}
-            onChange={(e) => setForm((p) => ({ ...p, login: e.target.value.replace(/\s/g, "") }))}
+            required
             autoComplete="username"
+            spellCheck={false}
+            enterKeyHint="next"
+            aria-invalid={errors.email || availability.email === false ? "true" : undefined}
+            className={`input-field ${fieldErrorClass(Boolean(errors.email || availability.email === false))}`}
+            placeholder="smirnov@yandex.ru"
+            value={form.email}
+            onChange={(e) => {
+              const val = e.target.value;
+              setForm((p) => ({ ...p, email: val }));
+              if (errors.email) setErrors((p) => ({ ...p, email: "" }));
+            }}
           />
-          {checking.login && <p className="mt-1 text-xs text-slate-400">Проверка логина...</p>}
-          {!checking.login && loginFree && (
-            <p className="mt-1 text-xs text-emerald-600">Логин свободен</p>
+          {(errors.email || availability.email === false) && (
+            <p className="mt-1 text-xs text-rose-600">
+              {errors.email || "Пользователь с таким email уже зарегистрирован"}
+            </p>
           )}
-          {!checking.login && !loginFormatHint && loginTaken && (
-            <p className="mt-1 text-xs text-rose-600">Логин занят — выберите другой</p>
-          )}
-        </Field>
+        </div>
 
-        <Field label="Пароль *" error={errors.password}>
+        <div>
+          <label htmlFor="reg-phone" className="form-label mb-1 block">
+            Номер телефона
+          </label>
+          <input
+            id="reg-phone"
+            name="phone"
+            type="tel"
+            required
+            autoComplete="tel"
+            enterKeyHint="next"
+            aria-invalid={errors.phone || availability.phone === false ? "true" : undefined}
+            className={`input-field tabular-nums ${fieldErrorClass(Boolean(errors.phone || availability.phone === false))}`}
+            placeholder="+7 910 954-12-30"
+            value={form.phone}
+            onChange={(e) => {
+              const val = e.target.value;
+              setForm((p) => ({ ...p, phone: val }));
+              if (errors.phone) setErrors((p) => ({ ...p, phone: "" }));
+            }}
+          />
+          {(errors.phone || availability.phone === false) && (
+            <p className="mt-1 text-xs text-rose-600">
+              {errors.phone || "Этот номер уже подтверждён в другом аккаунте"}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label htmlFor="reg-password" className="form-label mb-1 block">
+            Пароль
+          </label>
           <PasswordInput
-            className="text-slate-900"
+            id="reg-password"
+            name="password"
+            required
             hasError={Boolean(errors.password)}
             value={form.password}
-            onChange={(e) => setForm((p) => ({ ...p, password: e.target.value }))}
+            onChange={(e) => {
+              const val = e.target.value;
+              setForm((p) => ({ ...p, password: val }));
+              if (errors.password) setErrors((p) => ({ ...p, password: "" }));
+            }}
             autoComplete="new-password"
           />
           <PasswordStrengthHints password={form.password} />
-        </Field>
-
-        <Field label="Подтверждение пароля *" error={errors.passwordConfirm}>
-          <PasswordInput
-            className="text-slate-900"
-            hasError={Boolean(errors.passwordConfirm)}
-            value={form.passwordConfirm}
-            onChange={(e) => setForm((p) => ({ ...p, passwordConfirm: e.target.value }))}
-            autoComplete="new-password"
-          />
-        </Field>
-
-        <Field label="Возраст *" error={errors.ageStatus}>
-          <select
-            className={inputCls("ageStatus")}
-            value={form.ageStatus}
-            onChange={(e) => setForm((p) => ({ ...p, ageStatus: e.target.value }))}
-          >
-            <option value="">Выберите...</option>
-            <option value="adult">Мне 18 лет</option>
-            <option value="minor">Нет 18 лет</option>
-          </select>
-        </Field>
-
-        <div>
-          <span className="form-label mb-2 block">Пол *</span>
-          <div className="flex gap-4">
-            <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-              <input
-                type="radio"
-                name="gender"
-                value="MALE"
-                checked={form.gender === "MALE"}
-                onChange={(e) => setForm((p) => ({ ...p, gender: e.target.value }))}
-              />
-              Мужской
-            </label>
-            <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-              <input
-                type="radio"
-                name="gender"
-                value="FEMALE"
-                checked={form.gender === "FEMALE"}
-                onChange={(e) => setForm((p) => ({ ...p, gender: e.target.value }))}
-              />
-              Женский
-            </label>
-          </div>
-          {errors.gender && <p className="mt-1 text-xs text-rose-600">{errors.gender}</p>}
+          {errors.password && <p className="mt-1 text-xs text-rose-600">{errors.password}</p>}
         </div>
-
-        <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
-          <input
-            type="checkbox"
-            checked={form.acceptRules}
-            onChange={(e) => setForm((p) => ({ ...p, acceptRules: e.target.checked }))}
-          />
-          <span>Принимаю правила сервиса и политику обработки данных</span>
-        </label>
-        {errors.acceptRules && <p className="text-xs text-rose-600">{errors.acceptRules}</p>}
-
-        <Field label="Проверка (капча) *" error={errors.captchaAnswer}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="captcha-prompt">{captcha.question || "..."}</span>
-            <input
-              className={`input-field w-24 ${fieldErrorClass(Boolean(errors.captchaAnswer))}`}
-              inputMode="numeric"
-              value={form.captchaAnswer}
-              onChange={(e) => setForm((p) => ({ ...p, captchaAnswer: e.target.value }))}
-            />
-            <button type="button" className="text-xs font-medium text-indigo-600 underline dark:text-indigo-400" onClick={loadCaptcha}>
-              Другой пример
-            </button>
-          </div>
-        </Field>
 
         <button
           type="submit"
-          disabled={!canSubmit}
-          className="btn-primary w-full disabled:opacity-50"
+          disabled={submitting}
+          className="btn-primary w-full py-2.5"
         >
-          {submitting ? "Регистрация..." : "Зарегистрироваться"}
+          {submitting ? "Отправка кода…" : "Продолжить и получить SMS-код"}
         </button>
       </form>
 
-      <p className="mt-4 text-center text-sm text-slate-600">
-        Уже есть аккаунт?{" "}
-        <button type="button" className="font-semibold text-indigo-600 underline hover:text-indigo-700" onClick={() => onNavigate(PAGES.LOGIN)}>
+      <p className="mt-5 text-center text-sm text-muted">
+        Уже зарегистрированы?{" "}
+        <button
+          type="button"
+          className="font-medium text-blue-700 hover:underline dark:text-blue-400"
+          onClick={() => onNavigate(PAGES.LOGIN)}
+        >
           Войти
         </button>
       </p>

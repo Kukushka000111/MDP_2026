@@ -1,51 +1,19 @@
 import { PAGES } from "../constants";
+import { isStaffRole } from "../utils";
+import { IconHeart, IconPlus, IconShield } from "./Icons";
 import NotificationBell from "./NotificationBell";
 import SiteLogo from "./SiteLogo";
 import ThemeToggle from "./ThemeToggle";
 
-function IconHeart({ className, filled }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill={filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-    </svg>
-  );
-}
-
-function IconShield({ className }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-    </svg>
-  );
-}
-
-function NavTextLink({ active, children, onClick, className = "" }) {
+function NavButton({ active, children, onClick, className = "" }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`text-sm font-medium transition-colors sm:text-base ${
+      className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
         active
-          ? "text-indigo-600 dark:text-indigo-400"
-          : "text-slate-600 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-400"
+          ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-800 dark:text-zinc-100"
+          : "text-zinc-600 hover:bg-zinc-50 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800/60 dark:hover:text-zinc-100"
       } ${className}`}
     >
       {children}
@@ -53,16 +21,18 @@ function NavTextLink({ active, children, onClick, className = "" }) {
   );
 }
 
-function IconNavButton({ active, label, onClick, children, hoverClass = "hover:text-indigo-600" }) {
+function IconNavButton({ active, label, onClick, children, className = "" }) {
   return (
     <button
       type="button"
       onClick={onClick}
       aria-label={label}
       title={label}
-      className={`flex h-8 w-8 items-center justify-center rounded-xl transition-colors sm:h-9 sm:w-9 ${
-        active ? "bg-indigo-50 text-indigo-600" : `text-slate-500 ${hoverClass}`
-      }`}
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+        active
+          ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-400"
+          : "text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+      } ${className}`}
     >
       {children}
     </button>
@@ -81,109 +51,128 @@ export default function AppHeader({
   onThemeChange
 }) {
   const avatarLetter = (profileInitial || "?").trim().charAt(0).toUpperCase() || "?";
+  const isStaff = isStaffRole(userRole);
 
   return (
-    <header className="relative z-[1000] shrink-0 border-b border-slate-100 bg-white px-3 py-3 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:px-6 sm:py-4 lg:px-8 lg:py-5">
-      <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-2 sm:gap-6">
-        <button
-          type="button"
-          className="flex min-w-0 shrink items-center gap-2 text-left sm:gap-4"
-          onClick={() => onNavigate(PAGES.FEED)}
-        >
-          <span className="sm:hidden">
-            <SiteLogo size={40} />
-          </span>
-          <span className="hidden sm:inline">
-            <SiteLogo size={56} />
-          </span>
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-xl lg:text-2xl">
-              <span className="sm:hidden">Навигатор</span>
-              <span className="hidden sm:inline">Культурный Навигатор</span>
-            </h1>
-            <p className="mt-0.5 hidden text-sm font-medium text-slate-500 dark:text-slate-400 sm:block sm:text-base">
-              События рядом с вами · Кострома
-            </p>
-          </div>
-        </button>
+    <header className="sticky top-0 z-[1000] shrink-0 border-b border-zinc-200/90 bg-white/95 backdrop-blur-md dark:border-zinc-800 dark:bg-zinc-900/95">
+      <div className="mx-auto flex h-14 max-w-[1560px] items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-4 lg:gap-6">
+          <button
+            type="button"
+            className="flex min-w-0 shrink items-center gap-2.5 text-left"
+            onClick={() => onNavigate(PAGES.FEED)}
+          >
+            <SiteLogo size={32} />
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="truncate text-sm font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 sm:text-base lg:text-lg">
+                <span className="sm:hidden">Навигатор</span>
+                <span className="hidden sm:inline">Культурный навигатор</span>
+              </span>
+              <span className="hidden shrink-0 rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 md:inline">
+                Кострома
+              </span>
+            </div>
+          </button>
+
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Основная навигация">
+            <NavButton active={page === PAGES.FEED} onClick={() => onNavigate(PAGES.FEED)}>
+              Афиша
+            </NavButton>
+            {token && (
+              <NavButton
+                active={page === PAGES.MY_EVENTS || page === PAGES.ATTENDING}
+                onClick={() => onNavigate(PAGES.MY_EVENTS)}
+              >
+                Мои заявки
+              </NavButton>
+            )}
+            {token && isStaff && (
+              <NavButton
+                active={page === PAGES.MODERATION}
+                onClick={() => onNavigate(PAGES.MODERATION)}
+              >
+                Модерация
+              </NavButton>
+            )}
+          </nav>
+        </div>
 
         {!token ? (
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            <IconNavButton
+              active={page === PAGES.FAVORITES}
+              label="Избранное"
+              onClick={() => onNavigate(PAGES.FAVORITES)}
+            >
+              <IconHeart className="h-[18px] w-[18px]" filled={page === PAGES.FAVORITES} />
+            </IconNavButton>
             <ThemeToggle theme={theme} onChange={onThemeChange} />
             <button
               type="button"
-              className="text-sm font-medium text-slate-600 transition-colors hover:text-indigo-600 sm:text-base"
+              className="whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
               onClick={() => onNavigate(PAGES.LOGIN)}
             >
-              Вход
+              Войти
             </button>
             <button
               type="button"
-              className="rounded-xl bg-indigo-600 px-3 py-1.5 text-sm font-semibold text-white transition-all hover:bg-indigo-700 sm:px-4 sm:py-2"
+              className="btn-primary whitespace-nowrap px-3 py-1.5 text-sm sm:px-4"
               onClick={() => onNavigate(PAGES.REGISTER)}
             >
-              Регистрация
+              <span className="sm:hidden">Создать</span>
+              <span className="hidden sm:inline">Регистрация</span>
             </button>
           </div>
         ) : (
-          <nav className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-4 lg:gap-7">
-            <ThemeToggle theme={theme} onChange={onThemeChange} />
-            <NavTextLink
-              active={page === PAGES.FEED}
-              onClick={() => onNavigate(PAGES.FEED)}
-              className="hidden sm:inline-flex"
-            >
-              Лента
-            </NavTextLink>
-
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <button
               type="button"
               onClick={() => onNavigate(PAGES.CREATE_EVENT)}
-              aria-label="Создать мероприятие"
-              className="rounded-xl bg-indigo-600 px-2.5 py-1.5 text-sm font-semibold text-white transition-all hover:bg-indigo-700 sm:px-4 sm:py-2"
+              className="btn-primary whitespace-nowrap px-2.5 py-1.5 text-sm sm:px-3.5"
             >
-              <span className="sm:hidden">+</span>
-              <span className="hidden sm:inline">+ Создать</span>
+              <IconPlus className="h-4 w-4" />
+              <span className="hidden sm:inline">Предложить событие</span>
             </button>
 
-            <NavTextLink
+            <NavButton
               active={page === PAGES.MY_EVENTS || page === PAGES.ATTENDING}
-              onClick={() => onNavigate(PAGES.ATTENDING)}
-              className="hidden min-[420px]:inline-flex"
+              onClick={() => onNavigate(PAGES.MY_EVENTS)}
+              className="hidden sm:inline-flex md:hidden"
             >
-              Моё
-            </NavTextLink>
+              Заявки
+            </NavButton>
+
+            {isStaff && (
+              <IconNavButton
+                active={page === PAGES.MODERATION}
+                label="Панель модерации"
+                onClick={() => onNavigate(PAGES.MODERATION)}
+                className="md:hidden"
+              >
+                <IconShield className="h-[18px] w-[18px]" />
+              </IconNavButton>
+            )}
 
             <IconNavButton
               active={page === PAGES.FAVORITES}
               label="Избранное"
               onClick={() => onNavigate(PAGES.FAVORITES)}
-              hoverClass="hover:text-red-500"
             >
-              <IconHeart className="h-5 w-5" filled={page === PAGES.FAVORITES} />
+              <IconHeart className="h-[18px] w-[18px]" filled={page === PAGES.FAVORITES} />
             </IconNavButton>
 
-            {userRole === "ADMIN" && (
-              <IconNavButton
-                active={page === PAGES.MODERATION}
-                label="Модерация"
-                onClick={() => onNavigate(PAGES.MODERATION)}
-              >
-                <IconShield className="h-5 w-5" />
-              </IconNavButton>
-            )}
-
             <NotificationBell token={token} showToast={showToast} />
+            <ThemeToggle theme={theme} onChange={onThemeChange} />
 
             <button
               type="button"
               onClick={() => onNavigate(PAGES.PROFILE)}
-              aria-label="Профиль"
-              title="Профиль"
-              className={`flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border font-bold text-sm transition-colors sm:h-9 sm:w-9 ${
+              aria-label="Личный кабинет"
+              title="Личный кабинет"
+              className={`ml-0.5 flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border text-xs font-semibold transition-colors sm:h-9 sm:w-9 ${
                 page === PAGES.PROFILE || page === PAGES.PROFILE_EDIT
-                  ? "border-indigo-300 bg-indigo-100 text-indigo-700 ring-2 ring-indigo-200"
-                  : "border-indigo-100 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                  ? "border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950 dark:text-blue-300"
+                  : "border-zinc-300 bg-zinc-100 text-zinc-800 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
               }`}
             >
               {profileAvatarUrl ? (
@@ -192,7 +181,7 @@ export default function AppHeader({
                 avatarLetter
               )}
             </button>
-          </nav>
+          </div>
         )}
       </div>
     </header>
