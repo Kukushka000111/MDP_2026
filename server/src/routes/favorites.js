@@ -3,7 +3,11 @@ const pool = require("../db/pool");
 const { requireAuth } = require("../middleware/auth");
 const validate = require("../middleware/validate");
 const { addFavoriteSchema } = require("../schemas/favorites");
-const { ORGANIZER_JOIN, ORGANIZER_SELECT } = require("../utils/event-queries");
+const {
+  ORGANIZER_JOIN,
+  ORGANIZER_SELECT,
+  REVIEWS_STATS_SUBQUERY
+} = require("../utils/event-queries");
 
 const router = express.Router();
 
@@ -21,15 +25,22 @@ router.get("/", async (req, res, next) => {
     const result = await pool.query(
       `SELECT e.id, e.title, e.description, e.address, e.address_public, e.latitude, e.longitude,
               e.image_url, e.starts_at, e.ends_at, e.max_participants, e.event_type, e.moderation_status,
-              e.created_by, c.name AS category_name,
+              e.organizer_name, e.organizer_contact, e.organizer_phone, e.organizer_telegram, e.organizer_vk,
+              e.created_by,
+              c.id AS category_id, c.name AS category_name,
+              d.id AS district_id, d.name AS district_name,
               COALESCE(reg.registrations_count, 0) AS registrations_count,
+              rev.rating_avg,
+              COALESCE(rev.reviews_count, 0) AS reviews_count,
               ${ORGANIZER_SELECT}
        FROM favorites f
        JOIN events e ON e.id = f.event_id
        JOIN categories c ON c.id = e.category_id
+       LEFT JOIN districts d ON d.id = e.district_id
        LEFT JOIN (${APPROVED_REG_COUNT_SUBQUERY}) reg ON reg.event_id = e.id
+       LEFT JOIN (${REVIEWS_STATS_SUBQUERY}) rev ON rev.event_id = e.id
        ${ORGANIZER_JOIN}
-       WHERE f.user_id = $1 AND e.moderation_status = 'APPROVED'
+       WHERE f.user_id = $1 AND e.moderation_status IN ('APPROVED', 'ARCHIVED')
        ORDER BY f.created_at DESC`,
       [req.user.sub]
     );

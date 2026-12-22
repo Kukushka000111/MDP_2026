@@ -2,16 +2,16 @@ const pool = require("../db/pool");
 
 const MODERATION_MESSAGES = {
   APPROVED: {
-    title: "Мероприятие одобрено",
-    body: "Ваше мероприятие одобрено модератором и опубликовано в ленте."
+    title: "Мероприятие опубликовано",
+    body: "Заявка прошла проверку и появилась в городской афише"
   },
   NEEDS_EDIT: {
-    title: "Нужны правки",
-    body: "Модератор запросил правки по вашему мероприятию."
+    title: "Заявка отправлена на доработку",
+    body: "Модератор попросил уточнить данные карточки"
   },
   REJECTED: {
-    title: "Мероприятие отклонено",
-    body: "Ваше мероприятие отклонено модератором."
+    title: "Заявка отклонена",
+    body: "Мероприятие не прошло модерацию"
   }
 };
 
@@ -23,7 +23,13 @@ async function createNotification({ userId, type, title, body, eventId = null })
   );
 }
 
-async function notifyModerationResult(eventId, status, eventTitle) {
+async function notifyModerationResult(
+  eventId,
+  status,
+  eventTitle,
+  rejectionReason = "",
+  moderationComment = ""
+) {
   const eventResult = await pool.query(
     "SELECT created_by, title FROM events WHERE id = $1",
     [eventId]
@@ -34,13 +40,37 @@ async function notifyModerationResult(eventId, status, eventTitle) {
   if (!template) return;
 
   const title = eventTitle || eventResult.rows[0].title;
+  const parts = [`${template.body}: «${title}».`];
+  if (rejectionReason) {
+    parts.push(`Причина: ${rejectionReason}.`);
+  }
+  if (moderationComment) {
+    parts.push(`Комментарий: ${moderationComment}`);
+  }
+
   await createNotification({
     userId: eventResult.rows[0].created_by,
     type: `MODERATION_${status}`,
     title: template.title,
-    body: `${template.body} «${title}».`,
+    body: parts.join(" "),
     eventId
   });
+}
+
+async function notifyFavoriteSubscribers(eventId, eventTitle, actionText) {
+  const subscribers = await pool.query(
+    "SELECT user_id FROM favorites WHERE event_id = $1",
+    [eventId]
+  );
+  for (const row of subscribers.rows) {
+    await createNotification({
+      userId: row.user_id,
+      type: "FAVORITE_EVENT_UPDATED",
+      title: "Обновление в избранном",
+      body: `«${eventTitle}»: ${actionText}`,
+      eventId
+    });
+  }
 }
 
 async function syncEventReminders(userId) {
@@ -63,8 +93,8 @@ async function syncEventReminders(userId) {
     await createNotification({
       userId,
       type: "EVENT_REMINDER",
-      title: "Напоминание о мероприятии",
-      body: `Завтра: «${row.title}» в ${new Date(row.starts_at).toLocaleString("ru-RU")}.`,
+      title: "Напоминание о событии",
+      body: `Завтра состоится «${row.title}» (${new Date(row.starts_at).toLocaleString("ru-RU")}).`,
       eventId: row.id
     });
   }
@@ -73,5 +103,6 @@ async function syncEventReminders(userId) {
 module.exports = {
   createNotification,
   notifyModerationResult,
+  notifyFavoriteSubscribers,
   syncEventReminders
 };

@@ -3,7 +3,7 @@ const ORGANIZER_JOIN = `
   LEFT JOIN (
     SELECT created_by, COUNT(*)::int AS organizer_events_count
     FROM events
-    WHERE moderation_status = 'APPROVED'
+    WHERE moderation_status IN ('APPROVED', 'ARCHIVED')
     GROUP BY created_by
   ) org_stats ON org_stats.created_by = e.created_by
 `;
@@ -13,12 +13,22 @@ const ORGANIZER_SELECT = `
   u.created_at AS organizer_member_since,
   COALESCE(org_stats.organizer_events_count, 0) AS organizer_events_count,
   (
-    COALESCE(NULLIF(TRIM(u.phone), ''), '') <> ''
-    AND (
-      COALESCE(NULLIF(TRIM(u.telegram), ''), '') <> ''
-      OR COALESCE(NULLIF(TRIM(u.vk_url), ''), '') <> ''
-    )
+    u.is_phone_verified = TRUE
+    OR u.role IN ('ADMIN', 'MODERATOR')
   ) AS organizer_verified
 `;
 
-module.exports = { ORGANIZER_JOIN, ORGANIZER_SELECT };
+const REVIEWS_STATS_SUBQUERY = `
+  SELECT
+    event_id,
+    ROUND(AVG(rating)::numeric, 1)::float AS rating_avg,
+    COUNT(*)::int AS reviews_count
+  FROM reviews
+  GROUP BY event_id
+`;
+
+module.exports = {
+  ORGANIZER_JOIN,
+  ORGANIZER_SELECT,
+  REVIEWS_STATS_SUBQUERY
+};

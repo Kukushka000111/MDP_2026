@@ -10,15 +10,30 @@ const router = express.Router();
 router.get("/event/:eventId", validate(listReviewsSchema), async (req, res, next) => {
   try {
     const { eventId } = req.validated.params;
-    const result = await pool.query(
-      `SELECT r.id, r.rating, r.body, r.created_at, u.display_name
-       FROM reviews r
-       JOIN users u ON u.id = r.user_id
-       WHERE r.event_id = $1
-       ORDER BY r.created_at DESC`,
-      [eventId]
-    );
-    return res.json({ items: result.rows });
+    const [listResult, summaryResult] = await Promise.all([
+      pool.query(
+        `SELECT r.id, r.user_id, r.rating, r.body, r.created_at, u.display_name, u.avatar_url
+         FROM reviews r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.event_id = $1
+         ORDER BY r.created_at DESC`,
+        [eventId]
+      ),
+      pool.query(
+        `SELECT
+            ROUND(AVG(rating)::numeric, 1)::float AS average_rating,
+            COUNT(*)::int AS total_count
+         FROM reviews
+         WHERE event_id = $1`,
+        [eventId]
+      )
+    ]);
+
+    return res.json({
+      items: listResult.rows,
+      averageRating: summaryResult.rows[0]?.average_rating || null,
+      totalCount: summaryResult.rows[0]?.total_count || 0
+    });
   } catch (error) {
     return next(error);
   }
@@ -29,29 +44,24 @@ router.post("/", requireAuth, validate(createReviewSchema), async (req, res, nex
     const { eventId, rating, body } = req.validated.body;
 
     const eventResult = await pool.query(
-      "SELECT id, ends_at, moderation_status FROM events WHERE id = $1",
+      "SELECT id, ends_at, moderation_status, created_by FROM events WHERE id = $1",
       [eventId]
     );
     if (eventResult.rowCount === 0) {
-      throw new HttpError(404, "Event not found");
+      throw new HttpError(404, "Мероприятие не найдено");
     }
 
     const event = eventResult.rows[0];
-    if (event.moderation_status !== "APPROVED") {
-      throw new HttpError(400, "Reviews are allowed only for published events");
+    if (!["APPROVED", "ARCHIVED"].includes(event.moderation_status)) {
+      throw new HttpError(400, "Оценивать можно только опубликованные мероприятия");
     }
 
     if (new Date(event.ends_at) > new Date()) {
-      throw new HttpError(400, "Отзыв можно оставить только после окончания мероприятия");
+      throw new HttpError(400, "Отзыв можно оставить только после завершения мероприятия");
     }
 
-    const registration = await pool.query(
-      `SELECT 1 FROM event_registrations
-       WHERE user_id = $1 AND event_id = $2 AND status = 'APPROVED'`,
-      [req.user.sub, eventId]
-    );
-    if (registration.rowCount === 0) {
-      throw new HttpError(403, "Отзыв могут оставить только записавшиеся на мероприятие");
+    if (event.created_by === req.user.sub) {
+      throw new HttpError(400, "Организатор не может оценивать собственное мероприятие");
     }
 
     const result = await pool.query(

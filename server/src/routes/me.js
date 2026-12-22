@@ -4,13 +4,14 @@ const { requireAuth } = require("../middleware/auth");
 const validate = require("../middleware/validate");
 const { updateProfileSchema, updateThemeSchema } = require("../schemas/me");
 const HttpError = require("../utils/http-error");
+const { normalizePhoneNumber } = require("../utils/user-validation");
 
 const router = express.Router();
 
 router.use(requireAuth);
 
 const profileFields = `id, email, login, first_name, last_name, display_name,
-  phone, avatar_url, vk_url, telegram, bio, gender, is_adult, role, theme, created_at`;
+  phone, is_phone_verified, avatar_url, vk_url, telegram, bio, gender, is_adult, role, theme, created_at`;
 
 router.get("/profile", async (req, res, next) => {
   try {
@@ -27,7 +28,22 @@ router.get("/profile", async (req, res, next) => {
 router.patch("/profile", validate(updateProfileSchema), async (req, res, next) => {
   try {
     const { firstName, lastName, phone, avatarUrl, vkUrl, telegram, bio } = req.validated.body;
-    const displayName = `${firstName.trim()} ${lastName.trim()}`;
+    const displayName = `${firstName.trim()} ${lastName.trim()}`.trim();
+    const normalizedPhone = phone ? normalizePhoneNumber(phone) : "";
+
+    const currentRes = await pool.query(
+      "SELECT phone, is_phone_verified, role FROM users WHERE id = $1",
+      [req.user.sub]
+    );
+    if (currentRes.rowCount === 0) {
+      throw new HttpError(404, "Пользователь не найден");
+    }
+
+    const current = currentRes.rows[0];
+    const prevDigits = normalizePhoneNumber(current.phone || "").replace(/\D/g, "");
+    const nextDigits = normalizedPhone.replace(/\D/g, "");
+    const keepVerified =
+      Boolean(current.is_phone_verified) && nextDigits !== "" && prevDigits === nextDigits;
 
     const result = await pool.query(
       `UPDATE users
@@ -35,18 +51,20 @@ router.patch("/profile", validate(updateProfileSchema), async (req, res, next) =
            last_name = $2,
            display_name = $3,
            phone = $4,
-           avatar_url = $5,
-           vk_url = $6,
-           telegram = $7,
-           bio = $8,
+           is_phone_verified = $5,
+           avatar_url = $6,
+           vk_url = $7,
+           telegram = $8,
+           bio = $9,
            updated_at = NOW()
-       WHERE id = $9
+       WHERE id = $10
        RETURNING ${profileFields}`,
       [
         firstName.trim(),
         lastName.trim(),
         displayName,
-        phone || "",
+        normalizedPhone,
+        keepVerified,
         avatarUrl || "",
         vkUrl || "",
         telegram || "",
@@ -54,10 +72,6 @@ router.patch("/profile", validate(updateProfileSchema), async (req, res, next) =
         req.user.sub
       ]
     );
-
-    if (result.rowCount === 0) {
-      throw new HttpError(404, "Пользователь не найден");
-    }
 
     return res.json({ item: result.rows[0] });
   } catch (error) {
@@ -90,10 +104,13 @@ router.patch("/theme", validate(updateThemeSchema), async (req, res, next) => {
 router.get("/created-events", async (req, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT e.*, c.name AS category_name,
+      `SELECT e.*,
+              c.name AS category_name,
+              d.name AS district_name,
               COALESCE(reg.registrations_count, 0) AS registrations_count
        FROM events e
        JOIN categories c ON c.id = e.category_id
+       LEFT JOIN districts d ON d.id = e.district_id
        LEFT JOIN (
          SELECT event_id, COUNT(*)::int AS registrations_count
          FROM event_registrations
@@ -113,13 +130,16 @@ router.get("/created-events", async (req, res, next) => {
 router.get("/attending-events", async (req, res, next) => {
   try {
     const result = await pool.query(
-      `SELECT e.*, c.name AS category_name,
+      `SELECT e.*,
+              c.name AS category_name,
+              d.name AS district_name,
               er.status AS registration_status,
               er.message AS registration_message,
               COALESCE(reg.registrations_count, 0) AS registrations_count
        FROM event_registrations er
        JOIN events e ON e.id = er.event_id
        JOIN categories c ON c.id = e.category_id
+       LEFT JOIN districts d ON d.id = e.district_id
        LEFT JOIN (
          SELECT event_id, COUNT(*)::int AS registrations_count
          FROM event_registrations

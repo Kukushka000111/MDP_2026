@@ -6,13 +6,18 @@ const {
   createEventSchema,
   updateEventSchema,
   listEventsSchema,
+  suggestEventsSchema,
   reportEventSchema
 } = require("../schemas/events");
 const HttpError = require("../utils/http-error");
 const { getOrganizerFromUser } = require("../utils/organizer-from-user");
-const { ORGANIZER_JOIN, ORGANIZER_SELECT } = require("../utils/event-queries");
+const {
+  ORGANIZER_JOIN,
+  ORGANIZER_SELECT,
+  REVIEWS_STATS_SUBQUERY
+} = require("../utils/event-queries");
 const { attendEventSchema, reviewRegistrationSchema } = require("../schemas/registrations");
-const { createNotification } = require("../utils/notifications");
+const { createNotification, notifyFavoriteSubscribers } = require("../utils/notifications");
 
 const router = express.Router();
 
@@ -23,20 +28,88 @@ const APPROVED_REG_COUNT_SUBQUERY = `
   GROUP BY event_id
 `;
 
+const MAX_HOURLY_SUBMISSIONS = 3;
+
+async function archiveExpiredEvents() {
+  await pool.query(
+    `UPDATE events
+     SET moderation_status = 'ARCHIVED',
+         updated_at = NOW()
+     WHERE moderation_status = 'APPROVED'
+       AND ends_at < NOW()`
+  );
+}
+
+router.get("/suggest", validate(suggestEventsSchema), async (req, res, next) => {
+  try {
+    const q = req.validated.query.q.trim();
+    if (q.length < 2) {
+      return res.json({ items: [] });
+    }
+    await archiveExpiredEvents();
+
+    const pattern = `%${q}%`;
+    const result = await pool.query(
+      `SELECT
+          e.id,
+          e.title,
+          e.starts_at,
+          e.moderation_status,
+          e.event_type,
+          c.name AS category_name,
+          d.name AS district_name
+       FROM events e
+       JOIN categories c ON c.id = e.category_id
+       LEFT JOIN districts d ON d.id = e.district_id
+       WHERE e.moderation_status IN ('APPROVED', 'ARCHIVED')
+         AND (e.title ILIKE $1 OR e.description ILIKE $1)
+       ORDER BY
+         CASE WHEN e.moderation_status = 'APPROVED' THEN 0 ELSE 1 END,
+         CASE WHEN e.title ILIKE $1 THEN 0 ELSE 1 END,
+         e.starts_at ASC
+       LIMIT 6`,
+      [pattern]
+    );
+    return res.json({ items: result.rows });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.get("/", validate(listEventsSchema), async (req, res, next) => {
   try {
-    const { q, categoryId, type, dateFrom, dateTo, page, limit } = req.validated.query;
+    await archiveExpiredEvents();
+
+    const {
+      q,
+      categoryId,
+      districtId,
+      type,
+      dateFrom,
+      dateTo,
+      archive,
+      page,
+      limit
+    } = req.validated.query;
     const offset = (page - 1) * limit;
-    const where = ["e.moderation_status = 'APPROVED'"];
+    const isArchiveView = archive === "true";
+
+    const where = isArchiveView
+      ? ["e.moderation_status = 'ARCHIVED'"]
+      : ["e.moderation_status = 'APPROVED'", "e.ends_at >= NOW()"];
     const values = [];
 
-    if (q) {
-      values.push(`%${q}%`);
-      where.push(`e.title ILIKE $${values.length}`);
+    if (q && q.trim()) {
+      values.push(`%${q.trim()}%`);
+      where.push(`(e.title ILIKE $${values.length} OR COALESCE(e.description, '') ILIKE $${values.length})`);
     }
     if (categoryId) {
       values.push(categoryId);
       where.push(`e.category_id = $${values.length}`);
+    }
+    if (districtId) {
+      values.push(districtId);
+      where.push(`e.district_id = $${values.length}`);
     }
     if (type) {
       values.push(type);
@@ -57,6 +130,7 @@ router.get("/", validate(listEventsSchema), async (req, res, next) => {
     );
     const total = countResult.rows[0]?.total || 0;
 
+    const orderDirection = isArchiveView ? "DESC" : "ASC";
     values.push(limit, offset);
     const result = await pool.query(
       `SELECT
@@ -66,14 +140,19 @@ router.get("/", validate(listEventsSchema), async (req, res, next) => {
           e.starts_at, e.ends_at, e.max_participants,
           e.event_type, e.moderation_status, e.created_by, e.created_at,
           c.id AS category_id, c.name AS category_name,
+          d.id AS district_id, d.name AS district_name,
           COALESCE(reg.registrations_count, 0) AS registrations_count,
+          rev.rating_avg,
+          COALESCE(rev.reviews_count, 0) AS reviews_count,
           ${ORGANIZER_SELECT}
        FROM events e
        JOIN categories c ON c.id = e.category_id
+       LEFT JOIN districts d ON d.id = e.district_id
        ${ORGANIZER_JOIN}
        LEFT JOIN (${APPROVED_REG_COUNT_SUBQUERY}) reg ON reg.event_id = e.id
+       LEFT JOIN (${REVIEWS_STATS_SUBQUERY}) rev ON rev.event_id = e.id
        WHERE ${where.join(" AND ")}
-       ORDER BY e.starts_at ASC
+       ORDER BY e.starts_at ${orderDirection}
        LIMIT $${values.length - 1} OFFSET $${values.length}`,
       values
     );
@@ -92,11 +171,13 @@ router.get("/", validate(listEventsSchema), async (req, res, next) => {
 
 router.post("/:eventId/attend", requireAuth, validate(attendEventSchema), async (req, res, next) => {
   try {
+    await archiveExpiredEvents();
+
     const { eventId } = req.validated.params;
     const { message } = req.validated.body;
 
     const eventResult = await pool.query(
-      `SELECT e.id, e.title, e.moderation_status, e.max_participants, e.created_by,
+      `SELECT e.id, e.title, e.moderation_status, e.ends_at, e.max_participants, e.created_by,
               COALESCE(reg.cnt, 0)::int AS registrations_count
        FROM events e
        LEFT JOIN (
@@ -112,11 +193,11 @@ router.post("/:eventId/attend", requireAuth, validate(attendEventSchema), async 
       throw new HttpError(404, "Мероприятие не найдено");
     }
     const eventRow = eventResult.rows[0];
-    if (eventRow.moderation_status !== "APPROVED") {
-      throw new HttpError(400, "Запись доступна только для опубликованных мероприятий");
+    if (eventRow.moderation_status !== "APPROVED" || new Date(eventRow.ends_at) < new Date()) {
+      throw new HttpError(400, "Запись открыта только для актуальных опубликованных мероприятий");
     }
     if (eventRow.created_by === req.user.sub) {
-      throw new HttpError(400, "Организатор не может записаться на своё мероприятие");
+      throw new HttpError(400, "Организатор не может записаться на собственное событие");
     }
     if (
       eventRow.max_participants != null
@@ -130,7 +211,7 @@ router.post("/:eventId/attend", requireAuth, validate(attendEventSchema), async 
       [req.user.sub, eventId]
     );
     if (existing.rowCount > 0) {
-      throw new HttpError(409, "Вы уже подали заявку на это мероприятие");
+      throw new HttpError(409, "Вы уже отправили заявку на участие");
     }
 
     await pool.query(
@@ -180,16 +261,16 @@ router.get("/:eventId/attendees", requireAuth, async (req, res, next) => {
     }
     const event = eventResult.rows[0];
     const isOrganizer = event.created_by === req.user.sub;
-    const isAdmin = req.user.role === "ADMIN";
+    const isStaff = ["ADMIN", "MODERATOR"].includes(req.user.role);
 
-    if (!isOrganizer && !isAdmin) {
+    if (!isOrganizer && !isStaff) {
       const reg = await pool.query(
         `SELECT 1 FROM event_registrations
          WHERE user_id = $1 AND event_id = $2 AND status = 'APPROVED'`,
         [req.user.sub, eventId]
       );
       if (reg.rowCount === 0) {
-        throw new HttpError(403, "Список участников доступен после одобрения заявки");
+        throw new HttpError(403, "Список участников доступен после подтверждения записи");
       }
     }
 
@@ -215,12 +296,13 @@ router.get("/:eventId/participants", requireAuth, async (req, res, next) => {
       [eventId]
     );
     if (permissionCheck.rowCount === 0) {
-      throw new HttpError(404, "Event not found");
+      throw new HttpError(404, "Мероприятие не найдено");
     }
     const event = permissionCheck.rows[0];
-    const isAllowed = req.user.role === "ADMIN" || event.created_by === req.user.sub;
+    const isAllowed =
+      ["ADMIN", "MODERATOR"].includes(req.user.role) || event.created_by === req.user.sub;
     if (!isAllowed) {
-      throw new HttpError(403, "Participants are visible only to organizer or admin");
+      throw new HttpError(403, "Список заявок виден только организатору");
     }
 
     const result = await pool.query(
@@ -252,12 +334,13 @@ router.delete("/:eventId/registrations/:userId", requireAuth, async (req, res, n
       throw new HttpError(404, "Мероприятие не найдено");
     }
     const event = eventResult.rows[0];
-    const isAllowed = req.user.role === "ADMIN" || event.created_by === req.user.sub;
+    const isAllowed =
+      ["ADMIN", "MODERATOR"].includes(req.user.role) || event.created_by === req.user.sub;
     if (!isAllowed) {
       throw new HttpError(403, "Только организатор может исключать участников");
     }
     if (String(userId) === String(req.user.sub)) {
-      throw new HttpError(400, "Нельзя исключить себя");
+      throw new HttpError(400, "Нельзя исключить самого себя");
     }
 
     const regResult = await pool.query(
@@ -276,8 +359,8 @@ router.delete("/:eventId/registrations/:userId", requireAuth, async (req, res, n
     await createNotification({
       userId,
       type: "REGISTRATION_REMOVED",
-      title: "Исключение с мероприятия",
-      body: `Организатор исключил вас из «${event.title}».`,
+      title: "Запись отменена организатором",
+      body: `Организатор отменил ваше участие в событии «${event.title}».`,
       eventId
     });
 
@@ -304,9 +387,10 @@ router.patch(
         throw new HttpError(404, "Мероприятие не найдено");
       }
       const event = eventResult.rows[0];
-      const isAllowed = req.user.role === "ADMIN" || event.created_by === req.user.sub;
+      const isAllowed =
+        ["ADMIN", "MODERATOR"].includes(req.user.role) || event.created_by === req.user.sub;
       if (!isAllowed) {
-        throw new HttpError(403, "Только организатор может одобрять заявки");
+        throw new HttpError(403, "Только организатор может рассматривать заявки");
       }
 
       const regResult = await pool.query(
@@ -327,7 +411,7 @@ router.patch(
           [eventId]
         );
         if (countResult.rows[0].cnt >= event.max_participants) {
-          throw new HttpError(409, "Нет свободных мест для одобрения");
+          throw new HttpError(409, "Все места уже заняты");
         }
       }
 
@@ -341,11 +425,11 @@ router.patch(
       await createNotification({
         userId,
         type: status === "APPROVED" ? "REGISTRATION_APPROVED" : "REGISTRATION_REJECTED",
-        title: status === "APPROVED" ? "Заявка одобрена" : "Заявка отклонена",
+        title: status === "APPROVED" ? "Заявка подтверждена" : "Заявка отклонена",
         body:
           status === "APPROVED"
-            ? `Организатор одобрил вашу заявку на «${event.title}».`
-            : `Организатор отклонил вашу заявку на «${event.title}».`,
+            ? `Организатор подтвердил вашу запись на «${event.title}».`
+            : `Организатор отклонил заявку на участие в «${event.title}».`,
         eventId
       });
 
@@ -368,8 +452,8 @@ router.post("/:eventId/report", requireAuth, validate(reportEventSchema), async 
     if (eventResult.rowCount === 0) {
       throw new HttpError(404, "Мероприятие не найдено");
     }
-    if (eventResult.rows[0].moderation_status !== "APPROVED") {
-      throw new HttpError(400, "Жалоба доступна только на опубликованные мероприятия");
+    if (!["APPROVED", "ARCHIVED"].includes(eventResult.rows[0].moderation_status)) {
+      throw new HttpError(400, "Жалоба доступна только для опубликованных событий");
     }
 
     await pool.query(
@@ -379,7 +463,7 @@ router.post("/:eventId/report", requireAuth, validate(reportEventSchema), async 
       [eventId, req.user.sub, reason || "Без комментария"]
     );
 
-    return res.status(201).json({ ok: true, message: "Жалоба принята" });
+    return res.status(201).json({ ok: true, message: "Обращение отправлено модераторам" });
   } catch (error) {
     return next(error);
   }
@@ -387,6 +471,8 @@ router.post("/:eventId/report", requireAuth, validate(reportEventSchema), async 
 
 router.get("/:eventId", optionalAuth, async (req, res, next) => {
   try {
+    await archiveExpiredEvents();
+
     const { eventId } = req.params;
     const userId = req.user?.sub || null;
     const result = await pool.query(
@@ -394,29 +480,36 @@ router.get("/:eventId", optionalAuth, async (req, res, next) => {
           e.id, e.title, e.description, e.address, e.address_public, e.latitude, e.longitude, e.image_url,
           e.organizer_name, e.organizer_contact, e.organizer_phone, e.organizer_telegram, e.organizer_vk,
           e.starts_at, e.ends_at, e.max_participants,
-          e.event_type, e.moderation_status, e.moderation_comment, e.created_by, e.created_at,
+          e.event_type, e.moderation_status, e.rejection_reason, e.moderation_comment,
+          e.created_by, e.created_at,
           c.id AS category_id, c.name AS category_name,
+          d.id AS district_id, d.name AS district_name,
           COALESCE(reg.registrations_count, 0) AS registrations_count,
+          rev.rating_avg,
+          COALESCE(rev.reviews_count, 0) AS reviews_count,
           my_reg.status AS my_registration_status,
           my_reg.message AS my_registration_message,
           ${ORGANIZER_SELECT}
        FROM events e
        JOIN categories c ON c.id = e.category_id
+       LEFT JOIN districts d ON d.id = e.district_id
        ${ORGANIZER_JOIN}
        LEFT JOIN (${APPROVED_REG_COUNT_SUBQUERY}) reg ON reg.event_id = e.id
+       LEFT JOIN (${REVIEWS_STATS_SUBQUERY}) rev ON rev.event_id = e.id
        LEFT JOIN event_registrations my_reg
          ON my_reg.event_id = e.id AND my_reg.user_id = $2
        WHERE e.id = $1`,
       [eventId, userId]
     );
     if (result.rowCount === 0) {
-      throw new HttpError(404, "Event not found");
+      throw new HttpError(404, "Мероприятие не найдено или было удалено");
     }
     const item = result.rows[0];
     const isOwner = req.user?.sub === item.created_by;
-    const isAdmin = req.user?.role === "ADMIN";
-    if (item.moderation_status !== "APPROVED" && !isOwner && !isAdmin) {
-      throw new HttpError(403, "Event is not public");
+    const isStaff = ["ADMIN", "MODERATOR"].includes(req.user?.role);
+    const isPublic = ["APPROVED", "ARCHIVED"].includes(item.moderation_status);
+    if (!isPublic && !isOwner && !isStaff) {
+      throw new HttpError(403, "Карточка находится на проверке и пока скрыта");
     }
     return res.json({ item });
   } catch (error) {
@@ -432,34 +525,62 @@ router.post("/", requireAuth, validate(createEventSchema), async (req, res, next
     const startsAt = new Date(input.startsAt);
     const endsAt = new Date(input.endsAt);
 
-    if (startsAt > endsAt) {
-      throw new HttpError(400, "Дата окончания должна быть не раньше даты начала");
+    if (startsAt >= endsAt) {
+      throw new HttpError(400, "Время окончания должно быть позже начала");
+    }
+    if (startsAt.getTime() < Date.now() - 5 * 60 * 1000) {
+      throw new HttpError(400, "Дата начала не может быть в прошлом");
     }
 
-    const status =
-      input.eventType === "OFFICIAL" && userRole === "ADMIN" ? "APPROVED" : "PENDING";
+    if (userRole === "USER") {
+      if (!req.user.isPhoneVerified) {
+        throw new HttpError(
+          403,
+          "Для подачи заявки необходимо подтвердить номер телефона в профиле"
+        );
+      }
+
+      const rateCheck = await pool.query(
+        `SELECT COUNT(*)::int AS cnt
+         FROM events
+         WHERE created_by = $1
+           AND created_at > NOW() - interval '1 hour'`,
+        [userId]
+      );
+      if ((rateCheck.rows[0]?.cnt || 0) >= MAX_HOURLY_SUBMISSIONS) {
+        throw new HttpError(
+          429,
+          "Превышен лимит отправки заявок (не более 3 в час). Попробуйте позже"
+        );
+      }
+    }
+
+    const effectiveType =
+      userRole === "ADMIN" && input.eventType === "OFFICIAL" ? "OFFICIAL" : "COMMUNITY";
+    const status = effectiveType === "OFFICIAL" ? "APPROVED" : "PENDING";
     const organizer = await getOrganizerFromUser(userId);
 
     const result = await pool.query(
       `INSERT INTO events (
-          title, description, category_id, address, address_public, latitude, longitude,
+          title, description, category_id, district_id, address, address_public, latitude, longitude,
           image_url, organizer_name, organizer_contact, organizer_phone, organizer_telegram, organizer_vk,
           starts_at, ends_at, max_participants, event_type,
           moderation_status, created_by
        )
        VALUES (
-          $1, $2, $3, $4, $5, $6, $7,
-          $8, $9, $10, $11, $12, $13,
-          $14, $15, $16, $17,
-          $18, $19
+          $1, $2, $3, $4, $5, $6, $7, $8,
+          $9, $10, $11, $12, $13, $14,
+          $15, $16, $17, $18,
+          $19, $20
        )
        RETURNING *`,
       [
         input.title,
         input.description || "",
         input.categoryId,
+        input.districtId || null,
         input.address,
-        Boolean(input.addressPublic),
+        input.addressPublic !== false,
         input.latitude ?? null,
         input.longitude ?? null,
         input.imageUrl || "",
@@ -471,7 +592,7 @@ router.post("/", requireAuth, validate(createEventSchema), async (req, res, next
         input.startsAt,
         input.endsAt,
         input.maxParticipants ?? null,
-        input.eventType,
+        effectiveType,
         status,
         userId
       ]
@@ -490,66 +611,77 @@ router.patch("/:eventId", requireAuth, validate(updateEventSchema), async (req, 
     const startsAt = new Date(input.startsAt);
     const endsAt = new Date(input.endsAt);
 
-    if (startsAt > endsAt) {
-      throw new HttpError(400, "Дата окончания должна быть не раньше даты начала");
+    if (startsAt >= endsAt) {
+      throw new HttpError(400, "Время окончания должно быть позже начала");
     }
 
     const existingResult = await pool.query(
-      "SELECT id, created_by, event_type, moderation_status FROM events WHERE id = $1",
+      "SELECT id, title, created_by, event_type, moderation_status FROM events WHERE id = $1",
       [eventId]
     );
     if (existingResult.rowCount === 0) {
-      throw new HttpError(404, "Event not found");
+      throw new HttpError(404, "Мероприятие не найдено");
     }
 
     const existing = existingResult.rows[0];
     const isOwner = existing.created_by === req.user.sub;
     const isAdmin = req.user.role === "ADMIN";
-    if (!isOwner && !isAdmin) {
-      throw new HttpError(403, "Only organizer or admin can edit event");
+    const isStaff = ["ADMIN", "MODERATOR"].includes(req.user.role);
+    if (!isOwner && !isStaff) {
+      throw new HttpError(403, "Редактировать карточку может только автор или модератор");
     }
+
+    const effectiveType =
+      isAdmin && input.eventType === "OFFICIAL"
+        ? "OFFICIAL"
+        : existing.event_type === "OFFICIAL" && isStaff
+          ? "OFFICIAL"
+          : "COMMUNITY";
 
     let nextStatus = existing.moderation_status;
-    if (existing.event_type === "COMMUNITY" && !isAdmin) {
-      nextStatus = "PENDING";
-    } else if (existing.event_type === "OFFICIAL" && isAdmin) {
+    if (effectiveType === "OFFICIAL" && isStaff) {
       nextStatus = "APPROVED";
-    } else if (existing.event_type === "COMMUNITY" && isAdmin && existing.moderation_status === "APPROVED") {
+    } else if (!isStaff) {
+      nextStatus = "PENDING";
+    } else if (existing.moderation_status === "APPROVED") {
       nextStatus = "APPROVED";
     }
 
-    const organizer = await getOrganizerFromUser(req.user.sub);
+    const organizer = await getOrganizerFromUser(existing.created_by);
 
     const result = await pool.query(
       `UPDATE events
        SET title = $1,
            description = $2,
            category_id = $3,
-           address = $4,
-           address_public = $5,
-           latitude = $6,
-           longitude = $7,
-           image_url = $8,
-           organizer_name = $9,
-           organizer_contact = $10,
-           organizer_phone = $11,
-           organizer_telegram = $12,
-           organizer_vk = $13,
-           starts_at = $14,
-           ends_at = $15,
-           max_participants = $16,
-           event_type = $17,
-           moderation_status = $18,
-           moderation_comment = CASE WHEN $19 = 'PENDING' THEN '' ELSE moderation_comment END,
+           district_id = $4,
+           address = $5,
+           address_public = $6,
+           latitude = $7,
+           longitude = $8,
+           image_url = $9,
+           organizer_name = $10,
+           organizer_contact = $11,
+           organizer_phone = $12,
+           organizer_telegram = $13,
+           organizer_vk = $14,
+           starts_at = $15,
+           ends_at = $16,
+           max_participants = $17,
+           event_type = $18,
+           moderation_status = $19,
+           rejection_reason = CASE WHEN $20 = 'PENDING' THEN '' ELSE rejection_reason END,
+           moderation_comment = CASE WHEN $20 = 'PENDING' THEN '' ELSE moderation_comment END,
            updated_at = NOW()
-       WHERE id = $20
+       WHERE id = $21
        RETURNING *`,
       [
         input.title,
         input.description || "",
         input.categoryId,
+        input.districtId || null,
         input.address,
-        Boolean(input.addressPublic),
+        input.addressPublic !== false,
         input.latitude ?? null,
         input.longitude ?? null,
         input.imageUrl || "",
@@ -561,12 +693,22 @@ router.patch("/:eventId", requireAuth, validate(updateEventSchema), async (req, 
         input.startsAt,
         input.endsAt,
         input.maxParticipants ?? null,
-        input.eventType,
+        effectiveType,
         nextStatus,
         nextStatus,
         eventId
       ]
     );
+
+    if (existing.moderation_status === "APPROVED") {
+      await notifyFavoriteSubscribers(
+        eventId,
+        input.title,
+        nextStatus === "PENDING"
+          ? "организатор обновил описание, карточка на повторной проверке."
+          : "обновлены детали расписания или места проведения."
+      );
+    }
 
     return res.json({ item: result.rows[0] });
   } catch (error) {
@@ -579,12 +721,13 @@ router.delete("/:eventId", requireAuth, async (req, res, next) => {
     const { eventId } = req.params;
     const result = await pool.query("SELECT id, created_by FROM events WHERE id = $1", [eventId]);
     if (result.rowCount === 0) {
-      throw new HttpError(404, "Event not found");
+      throw new HttpError(404, "Мероприятие не найдено");
     }
     const event = result.rows[0];
-    const canDelete = req.user.role === "ADMIN" || event.created_by === req.user.sub;
+    const canDelete =
+      ["ADMIN", "MODERATOR"].includes(req.user.role) || event.created_by === req.user.sub;
     if (!canDelete) {
-      throw new HttpError(403, "Only organizer or moderator can delete event");
+      throw new HttpError(403, "Удалить карточку может только автор или модератор");
     }
     await pool.query("DELETE FROM events WHERE id = $1", [eventId]);
     return res.status(204).send();

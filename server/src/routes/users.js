@@ -11,14 +11,14 @@ router.get("/:userId", optionalAuth, async (req, res, next) => {
     const result = await pool.query(
       `SELECT
           u.id, u.login, u.first_name, u.last_name, u.display_name,
-          u.phone, u.avatar_url, u.vk_url, u.telegram, u.bio, u.gender,
+          u.phone, u.is_phone_verified, u.avatar_url, u.vk_url, u.telegram, u.bio,
           u.role, u.email, u.created_at,
           COALESCE(ev.cnt, 0)::int AS events_organized_count
        FROM users u
        LEFT JOIN (
          SELECT created_by, COUNT(*)::int AS cnt
          FROM events
-         WHERE moderation_status = 'APPROVED'
+         WHERE moderation_status IN ('APPROVED', 'ARCHIVED')
          GROUP BY created_by
        ) ev ON ev.created_by = u.id
        WHERE u.id = $1`,
@@ -30,7 +30,7 @@ router.get("/:userId", optionalAuth, async (req, res, next) => {
 
     const row = result.rows[0];
     const isSelf = req.user?.sub === row.id;
-    const isAdmin = req.user?.role === "ADMIN";
+    const isStaff = ["ADMIN", "MODERATOR"].includes(req.user?.role);
 
     const item = {
       id: row.id,
@@ -39,19 +39,18 @@ router.get("/:userId", optionalAuth, async (req, res, next) => {
       last_name: row.last_name,
       display_name: row.display_name,
       phone: row.phone,
+      is_phone_verified: Boolean(row.is_phone_verified),
       avatar_url: row.avatar_url,
       vk_url: row.vk_url,
       telegram: row.telegram,
       bio: row.bio,
-      gender: row.gender,
       created_at: row.created_at,
       events_organized_count: row.events_organized_count,
       organizer_verified:
-        Boolean(row.phone?.trim())
-        && (Boolean(row.telegram?.trim()) || Boolean(row.vk_url?.trim()))
+        Boolean(row.is_phone_verified) || ["ADMIN", "MODERATOR"].includes(row.role)
     };
 
-    if (isSelf || isAdmin) {
+    if (isSelf || isStaff) {
       item.email = row.email;
       item.role = row.role;
       item.is_self = isSelf;
